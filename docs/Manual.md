@@ -752,6 +752,26 @@ also offers test versions before a release (`vX.Y.Z-rc.N`), for users who
 help testing; switched off, only releases are offered and a test version
 already installed stays until the next release.
 
+If an entry shows **Invalid**, open `moonraker.log` under **Machine → Logs**.
+If it reports a failed `git fetch`, check the printer's Internet connection
+and refresh the Update Manager. A successful refresh can clear the warning.
+
+If J1 buttons or icons are missing after a hard recovery, or Klipper
+reports an unknown `snapmaker_j1_probe` section, the upstream checkout
+may have lost its J1 files. With the printer idle and cool, log in over
+SSH as `pi` and run the command for the affected service:
+
+```sh
+# Missing buttons or icons
+bash ~/KlipperSnapmakerJ1/scripts/snapmaker_j1_links.sh KlipperScreen && sudo systemctl restart KlipperScreen
+# Unknown J1 configuration section
+bash ~/KlipperSnapmakerJ1/scripts/snapmaker_j1_links.sh klipper && sudo systemctl restart klipper
+```
+
+On older versions without `snapmaker_j1_links.sh`, use
+`cd ~/KlipperSnapmakerJ1 && bash install.sh && sudo systemctl restart moonraker klipper KlipperScreen`.
+The full installer also selects the J1 theme.
+
 ### Back to the stock firmware
 
 <table>

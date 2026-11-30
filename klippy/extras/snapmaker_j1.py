@@ -5,7 +5,7 @@
 # Copyright (C) 2026  Nimrasol
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
-import os, logging, threading, importlib.util
+import os, logging, threading, importlib.util, subprocess
 from . import heaters, pid_calibrate
 
 ADC_REPORT_TIME = 0.500
@@ -877,5 +877,39 @@ class SnapmakerJ1:
         self._pm_thread(lambda: pf.make_copy(filename, info['layer_pos'],
                                              offset, gcodes, mode), done)
 
+def _install_recovery_hooks():
+    # The J1 updater restarts Klipper even when the display is unavailable.
+    if not os.path.isfile("/etc/klipper-os-release"):
+        return
+    script = "/home/pi/KlipperSnapmakerJ1/scripts/snapmaker_j1_links.sh"
+    template = os.path.join(os.path.dirname(script), "30-j1-links.conf")
+    if not os.path.isfile(template):
+        return
+    try:
+        with open(template, "rb") as f:
+            expected = f.read()
+        reload_needed = False
+        for service in ("klipper", "KlipperScreen"):
+            unit = service + ".service"
+            dest = "/etc/systemd/system/%s.d/30-j1-links.conf" % unit
+            if os.path.isfile(dest):
+                with open(dest, "rb") as f:
+                    if f.read() == expected:
+                        loaded = subprocess.check_output(
+                            ["systemctl", "show", "-p", "ExecStartPre", unit],
+                            timeout=5)
+                        if script.encode() not in loaded:
+                            reload_needed = True
+                        continue
+            subprocess.run(["sudo", "-n", "install", "-D", "-m", "644",
+                            template, dest], check=True, timeout=10)
+            reload_needed = True
+        if reload_needed:
+            subprocess.run(["sudo", "-n", "systemctl", "daemon-reload"],
+                           check=True, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        logging.exception("Installing J1 recovery hooks")
+
 def load_config(config):
+    _install_recovery_hooks()
     return SnapmakerJ1(config)

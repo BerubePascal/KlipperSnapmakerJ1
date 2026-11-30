@@ -14,6 +14,15 @@ released as git tags `vX.Y.Z`.  The update manager shows this version.
   functions, and newer versions of Klipper, Moonraker or KlipperScreen
   that only bring fixes.
 
+## Unreleased
+
+- **J1 files survive a hard recovery:** a hard recovery of Klipper or
+  KlipperScreen in the update manager clones a fresh checkout and so
+  removed the J1 modules, the touch screen add-on and the theme (missing
+  buttons and icons, `snapmaker_j1_probe` unknown).  The J1 files are now
+  recreated when the service starts again.  The manual describes the
+  repair over SSH for printers that were already affected.
+
 ## v1.7.1 (2026-11-27)
 
 - **Print end on another page:** when a print ends while another page
