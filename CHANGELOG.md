@@ -14,7 +14,7 @@ released as git tags `vX.Y.Z`.  The update manager shows this version.
   functions, and newer versions of Klipper, Moonraker or KlipperScreen
   that only bring fixes.
 
-## Unreleased
+## v1.7.2 (2026-12-01)
 
 - **J1 files survive a hard recovery:** a hard recovery of Klipper or
   KlipperScreen in the update manager clones a fresh checkout and so
