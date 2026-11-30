@@ -89,6 +89,10 @@ the signal, the IP address and the address of the
 
 During a print the action bar also shows the emergency stop.  There is no
 shutdown button: the J1 is switched off with its power switch.
+Calibration results and saved values are written at once.  After an
+upload or a change in Mainsail (for example of a configuration file),
+wait about a minute before switching off: the file system writes such
+files within 60 seconds.
 
 The left nozzle is called **Left Nozzle** (T0, `extruder`) and the right
 one **Right Nozzle** (T1, `extruder1`).

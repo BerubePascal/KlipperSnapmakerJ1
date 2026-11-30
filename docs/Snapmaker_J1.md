@@ -619,7 +619,14 @@ KlipperScreen installed:
    This links the host modules into `~/klipper/klippy/extras`, the
    configuration into `~/printer_data/config/snapmaker_j1` (included
    from `printer.cfg`), the KlipperScreen add-on, theme and menu, and
-   adds the Moonraker update manager entry.  Defaults of the values
+   adds the Moonraker update manager entry.  The links come from
+   `scripts/snapmaker_j1_links.sh`.  On the J1 display system the
+   `snapmaker_j1` module installs a systemd drop-in
+   (`scripts/30-j1-links.conf`) for `klipper` and `KlipperScreen` that
+   runs it before the service starts: the Klipper links at every start
+   (an update may bring a new module), the KlipperScreen add-on and
+   theme when the checkout lacks its marker in `.git/info` (a hard
+   recovery in the update manager clones a fresh one).  Defaults of the values
    calibrated per printer (`position_endstop` and `position_max` of
    `[stepper_z]` and `[dual_carriage]`, `control` and the PID values of
    both nozzles and the bed) are written to `printer.cfg` itself, so
