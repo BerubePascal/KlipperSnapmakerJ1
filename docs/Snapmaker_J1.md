@@ -122,7 +122,7 @@ header, never its own.
 | Nozzle contact switches | ^!PA7 (T0), ^!PE8 (T1) | low when touching |
 | Contact switch power | PD14 | |
 | Filament motion sensors | PA4 (T0), PA0 (T1) | analog |
-| Nozzle identification | PA5 (T0), PA6 (T1) | analog |
+| Nozzle identification | PA5 (T0), PA6 (T1) | analog, resistor in the hotend, see below |
 | Board revision | PB1 | analog divider |
 | Mains failure input | PC12 (rev 1), PD15 (rev 2) | high = failure, pullup |
 | Power switches | PC10 motors, PC11 toolhead heaters, PA9 bed, PD4 display | all on at boot |
@@ -130,6 +130,21 @@ header, never its own.
 
 TMC mux selection (PB15, PD10, PD11): X 010, X2 001, Y 100, Z 110,
 E0 111, E1 011 (1 = high).
+
+Nozzle identification: a resistor in the hotend against a pullup to
+3.3V.  The pullup of about 4.7K is derived from the windows of the
+stock firmware (`NOZZLE_TYPES` in `snapmaker_j1.py`), not measured on
+the board; the 0.4 and 0.6mm resistors are confirmed on hotends.
+
+| Nozzle | Window | Resistor |
+|---|---|---|
+| 0.4mm brass | 0-100mV | 0 Ohm (confirmed) |
+| 0.2mm brass | 116-316mV | about 330 Ohm |
+| 0.6mm brass | 390-590mV | 820 Ohm, marked B21 (confirmed) |
+| 0.8mm brass | 698-898mV | about 1.5K |
+| 0.4mm hardened steel | 1015-1215mV | about 2.4K |
+
+Without a hotend the input reads out of range ("nozzle missing").
 
 ### Mechanics
 
