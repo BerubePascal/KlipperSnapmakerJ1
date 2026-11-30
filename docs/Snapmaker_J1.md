@@ -968,8 +968,13 @@ TOOL=`, `SNAPMAKER_CAL_SET_ORIGIN`, `SNAPMAKER_CAL_XY`,
 nozzle prints off, positive to the right/back) and
 `SNAPMAKER_CAL_END SAVE=0|1`.  Points 0-5 are the stock calibration
 points (bed center, rear center, front left, front right, rear left,
-rear right), corrected by the bed center offset measured by the XY
-calibration.
+rear right).  The bed center offset measured by the XY calibration
+(where the left nozzle finds the calibration feature) shifts the whole X
+and Y frame: the endstops and travel ranges of both carriages and of Y
+move by it, so nominal coordinates (calibration points, slicer files,
+macros) land on the same place of every bed.  A new XY calibration
+measures in the shifted frame and adds what remains; the stored
+`snap_j1_t1_endstop` is without the shift.
 
 `SNAPMAKER_CAL_DATUM` also sets the Z origin (bed reference plus plate
 thickness) unless `ORIGIN=0` is given; like the stock firmware, the bed

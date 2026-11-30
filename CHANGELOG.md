@@ -22,6 +22,14 @@ released as git tags `vX.Y.Z`.  The update manager shows this version.
   buttons and icons, `snapmaker_j1_probe` unknown).  The J1 files are now
   recreated when the service starts again.  The manual describes the
   repair over SSH for printers that were already affected.
+- **Prints centered on the bed:** the bed center offset that the XY
+  calibration measures (where the left nozzle finds the calibration
+  feature in the bed center) now shifts the whole print area, not only
+  the calibration points.  A model sliced for the bed center is printed
+  there, and the left prime line no longer runs over the left edge of
+  the plate.  Prints on a calibrated printer move by its stored offset
+  (usually 1-2 mm); a power loss recovery from before the update would
+  resume shifted by it, so finish or discard such a print first.
 
 ## v1.7.1 (2026-11-27)
 

@@ -505,7 +505,11 @@ adjustment is mechanical, so nothing needs to be stored.
 ### XY Offset Calibration
 
 Measures how far the right nozzle is offset from the left one in X and Y,
-so that both print at the same place.
+so that both print at the same place.  It also measures where the left
+nozzle finds the bed center and shifts the print area by it, so prints
+are centered on the bed.  After the first XY calibration on a printer,
+run the bed leveling and the Z offset calibration again: they touch the
+bed at points that are then measured exactly.
 
 <table>
 <tr><td><img src="manual/cal-menu-xy.png" width="420"><br>Assist mode on: automatic measurement</td>

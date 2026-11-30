@@ -418,6 +418,8 @@ class SnapmakerJ1Probe:
         self.max_t1_offset = config.getfloat('max_t1_offset', 5., above=0.)
         self.max_center_offset = config.getfloat('max_center_offset', 5.,
                                                  above=0.)
+        # Shift of the X and Y frame by the stored bed center offset
+        self.frame_shift = [0., 0.]
         # Build plate on the bed: Z 0 is its surface
         self.plate_thickness_setting = config.getfloat(
             'plate_thickness', 5., minval=0., maxval=MAX_PLATE_THICKNESS)
@@ -571,21 +573,48 @@ class SnapmakerJ1Probe:
         homed = toolhead.get_status(curtime)['homed_axes']
         if 'x' not in homed or 'y' not in homed or 'z' not in homed:
             raise self.printer.command_error("Must home before probing")
-    def _center_offset(self):
-        # Correction of the calibration points measured by the XY
-        # calibration (ignored if implausible, as the stock firmware does)
-        svv = self.printer.lookup_object('save_variables', None)
-        offset = [0., 0.]
-        if svv is not None:
-            offset = svv.allVariables.get('snap_j1_bed_center_offset', offset)
+    def _center_offset(self, offset=None):
+        # Bed center offset measured by the XY calibration (ignored if
+        # implausible, as the stock firmware does)
+        if offset is None:
+            svv = self.printer.lookup_object('save_variables', None)
+            offset = [0., 0.]
+            if svv is not None:
+                offset = svv.allVariables.get('snap_j1_bed_center_offset',
+                                              offset)
         if max(abs(offset[0]), abs(offset[1])) > self.max_center_offset:
             return [0., 0.]
-        return offset
+        return [float(offset[0]), float(offset[1])]
+    # The XY calibration measures where T0 finds the bed center feature.
+    # The whole X and Y frame (endstops and travel ranges of both
+    # carriages and Y) moves by it, so nominal coordinates (slicer files,
+    # calibration points, macros) land where they belong on the bed.
+    def _set_frame_shift(self, shift):
+        delta = [shift[0] - self.frame_shift[0],
+                 shift[1] - self.frame_shift[1]]
+        kin = self.printer.lookup_object('toolhead').get_kinematics()
+        rails = [(0, r.rail) for r in self._dc_rails()] + [(1, kin.rails[1])]
+        for axis, rail in rails:
+            rail.position_endstop -= delta[axis]
+            rail.position_min -= delta[axis]
+            rail.position_max -= delta[axis]
+        axes_min, axes_max = list(kin.axes_min), list(kin.axes_max)
+        for axis in (0, 1):
+            axes_min[axis] -= delta[axis]
+            axes_max[axis] -= delta[axis]
+        kin.axes_min = type(kin.axes_min)(axes_min)
+        kin.axes_max = type(kin.axes_max)(axes_max)
+        self.frame_shift = list(shift)
+    # snap_j1_t1_endstop is stored without the frame shift
+    def _set_t1_endstop(self, endstop):
+        self._set_rail_endstop(self._dc_rails()[1].rail,
+                               endstop - self.frame_shift[0])
+    def _t1_endstop(self):
+        return (self._dc_rails()[1].rail.get_homing_info().position_endstop
+                + self.frame_shift[0])
     def _point(self, gcmd):
         index = gcmd.get_int('POINT', minval=0, maxval=len(self.points) - 1)
-        offset = self._center_offset()
-        return (self.points[index][0] + offset[0],
-                self.points[index][1] + offset[1])
+        return self.points[index]
     def _move_to(self, xy, tool, z=None, keep_z=False):
         # Stock order (bed_preapare): bed to the preparation height, other
         # carriage parked, then the nozzle above the point
@@ -900,9 +929,10 @@ class SnapmakerJ1Probe:
             z = variables.get('snap_j1_z_endstop')
             if z is not None:
                 self._set_rail_endstop(self._z_rail(), float(z))
+            self._set_frame_shift(self._center_offset())
             t1 = variables.get('snap_j1_t1_endstop')
             if t1 is not None:
-                self._set_rail_endstop(self._dc_rails()[1].rail, float(t1))
+                self._set_t1_endstop(float(t1))
         except (ValueError, self.printer.command_error):
             logging.exception("Stored J1 calibration not applied")
         plate = variables.get('snap_j1_plate_thickness')
@@ -1260,10 +1290,11 @@ class SnapmakerJ1Probe:
         # T1's X frame is corrected through its endstop position; the
         # tool change macros apply the Y offset as a gcode offset, so T1
         # is commanded dy further to reach the same point as T0
-        rail = self._dc_rails()[1].rail
-        self.pending_t1 = [rail.get_homing_info().position_endstop - dx, dy]
-        self.pending_center = [center0[0] - self.points[0][0],
-                               center0[1] - self.points[0][1]]
+        self.pending_t1 = [self._t1_endstop() - dx, dy]
+        # Measured in the shifted frame: what remains adds to the shift
+        self.pending_center = [
+            self.frame_shift[0] + center0[0] - self.points[0][0],
+            self.frame_shift[1] + center0[1] - self.points[0][1]]
         gcmd.respond_info("T1 offset relative to T0: X=%.4f Y=%.4f" % (dx, dy))
     cmd_SNAPMAKER_CAL_NOZZLE_OFFSET_help = (
         "Correct the right nozzle offset from a test print"
@@ -1273,7 +1304,7 @@ class SnapmakerJ1Probe:
         if self.pending_t1 is None:
             svv = self.printer.lookup_object('save_variables')
             self.pending_t1 = [
-                self._dc_rails()[1].rail.get_homing_info().position_endstop,
+                self._t1_endstop(),
                 svv.allVariables.get('snap_j1_t1_offset_y', 0.)]
         # A right nozzle printing too far right (X_ADJUST > 0) gets a
         # larger endstop position, which moves it left by the same amount;
@@ -1286,26 +1317,34 @@ class SnapmakerJ1Probe:
         save = gcmd.get_int('SAVE', 0)
         if save and self.cal_active:
             gcode = self.printer.lookup_object('gcode')
+            rehome = ""
+            if self.pending_center is not None:
+                shift = self._center_offset(self.pending_center)
+                if shift != self.frame_shift:
+                    self._set_frame_shift(shift)
+                    rehome = " X Y"
             if self.pending_z is not None:
                 self._store_z_origin(gcmd, self.pending_z)
                 # A new Z calibration: no saved Z offsets on top of it
                 self._set_z_saved_offset(0.)
             if self.pending_t1 is not None:
                 endstop, offset_y = self.pending_t1
-                self._set_rail_endstop(self._dc_rails()[1].rail, endstop)
+                self._set_t1_endstop(endstop)
                 self._save_variable('snap_j1_t1_endstop', "%.4f" % (endstop,))
                 gcode.run_script_from_command(
                     "SAVE_VARIABLE VARIABLE=snap_j1_t1_offset_y VALUE=%.4f\n"
                     "SET_GCODE_VARIABLE MACRO=_SNAPMAKER_STATE"
                     " VARIABLE=t1_offset_y VALUE=%.4f"
                     % (offset_y, offset_y))
-                # The carriages take the new X frame by homing X only
-                if self._homed('x'):
-                    gcode.run_script_from_command("G28 X")
+                rehome = rehome or " X"
             if self.pending_center is not None:
                 gcode.run_script_from_command(
                     "SAVE_VARIABLE VARIABLE=snap_j1_bed_center_offset"
                     " VALUE=[%.4f,%.4f]" % tuple(self.pending_center))
+            # The carriages and the bed take the new frame by homing
+            rehome = [a for a in rehome.split() if self._homed(a.lower())]
+            if rehome:
+                gcode.run_script_from_command("G28 " + " ".join(rehome))
         self._reset_calibration()
         self._set_power(False)
 
