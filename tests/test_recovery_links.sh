@@ -18,6 +18,10 @@ for pass in original recovered; do
     grep -q '#f7f8fa' "$KS_DIR/styles/snapmaker-j1/images/home.svg"
     git -C "$KS_DIR" check-ignore -q addons/snapmaker_j1
     git -C "$KLIPPER_DIR" check-ignore -q klippy/extras/snapmaker_j1_probe.py
+    # An update that brings a module: linked at the next start
+    rm "$KLIPPER_DIR/klippy/extras/snapmaker_j1_probe.py"
+    bash "$repo/scripts/snapmaker_j1_links.sh" klipper --if-missing
+    test -f "$KLIPPER_DIR/klippy/extras/snapmaker_j1_probe.py"
     mv "$KLIPPER_DIR" "$KLIPPER_DIR-$pass"
     mv "$KS_DIR" "$KS_DIR-$pass"
 done

@@ -17,8 +17,8 @@ exclude() {
 case "$1" in
 klipper)
     KLIPPER_DIR="${KLIPPER_DIR:-$HOME/klipper}"
+    # Always: an update may bring a new module (only links, fast)
     marker="$KLIPPER_DIR/.git/info/snapmaker-j1-installed"
-    if [ "${2:-}" = --if-missing ] && [ -f "$marker" ]; then exit 0; fi
     for module in "$REPO_DIR"/klippy/extras/*.py; do
         name="$(basename "$module")"
         ln -sfn "$module" "$KLIPPER_DIR/klippy/extras/$name"

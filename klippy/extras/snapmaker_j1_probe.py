@@ -3,7 +3,7 @@
 # Copyright (C) 2026  Nimrasol
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
-import collections, logging, math
+import collections, logging, math, os
 import mcu
 from . import probe, tmc
 
@@ -852,6 +852,9 @@ class SnapmakerJ1Probe:
     cmd_SNAPMAKER_PROBE_XY_CENTER_help = (
         "Measure the bed calibration center with a nozzle (TOOL=)")
     def cmd_SNAPMAKER_PROBE_XY_CENTER(self, gcmd):
+        # Outside a session X has no measured StallGuard threshold and
+        # stopped before the nozzle touched
+        self._check_session()
         self._probe_xy_center(gcmd, gcmd.get_int('TOOL', 0, minval=0,
                                                   maxval=1))
     cmd_SNAPMAKER_QUERY_STALLGUARD_help = (
@@ -971,6 +974,9 @@ class SnapmakerJ1Probe:
     def _save_variable(self, name, value):
         self.printer.lookup_object('gcode').run_script_from_command(
             "SAVE_VARIABLE VARIABLE=%s VALUE=%s" % (name, value))
+        # The J1 is switched off at its power switch and its file system
+        # commits every 60s; save_variables does not sync
+        os.sync()
     # Z origin
     def _z_rail(self):
         kin = self.printer.lookup_object('toolhead').get_kinematics()
@@ -1341,6 +1347,7 @@ class SnapmakerJ1Probe:
                 gcode.run_script_from_command(
                     "SAVE_VARIABLE VARIABLE=snap_j1_bed_center_offset"
                     " VALUE=[%.4f,%.4f]" % tuple(self.pending_center))
+            os.sync()
             # The carriages and the bed take the new frame by homing
             rehome = [a for a in rehome.split() if self._homed(a.lower())]
             if rehome:

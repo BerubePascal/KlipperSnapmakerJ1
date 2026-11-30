@@ -396,7 +396,7 @@ xy_probe_z:
 The module registers as the printer `probe` and uses the switch of the
 active carriage (the other carriage is parked first).  Besides the
 calibration session commands (see Calibration) it provides
-`SNAPMAKER_PROBE_XY_CENTER [TOOL=] [Z=]`,
+`SNAPMAKER_PROBE_XY_CENTER [TOOL=] [Z=]` (in a calibration session),
 `SNAPMAKER_Z_ENDSTOP_ADJUST OFFSET=` (moves the Z origin up by OFFSET,
 updating `position_endstop` and `position_max` of `[stepper_z]`) and
 `SNAPMAKER_QUERY_STALLGUARD` (thresholds, their source and the DIAG

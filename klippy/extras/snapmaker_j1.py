@@ -536,6 +536,7 @@ class SnapmakerJ1:
         self.gcode.run_script_from_command(
             "SAVE_VARIABLE VARIABLE=%s VALUE=[%.3f,%.3f,%.3f]"
             % (PID_VARIABLE % (short,), Kp, Ki, Kd))
+        os.sync()
         self.pid_stored.add(short)
         gcmd.respond_info("PID parameters: pid_Kp=%.3f pid_Ki=%.3f pid_Kd=%.3f"
                           "\nApplied and stored" % (Kp, Ki, Kd))
@@ -548,6 +549,7 @@ class SnapmakerJ1:
         self._set_pid_gains(heater, *self.pid_defaults[short])
         self.gcode.run_script_from_command(
             "SAVE_VARIABLE VARIABLE=%s VALUE=None" % (PID_VARIABLE % (short,)))
+        os.sync()
         self.pid_stored.discard(short)
         gcmd.respond_info("PID parameters of %s from printer.cfg: pid_Kp=%.3f"
                           " pid_Ki=%.3f pid_Kd=%.3f"
