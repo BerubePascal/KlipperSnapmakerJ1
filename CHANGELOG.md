@@ -14,6 +14,17 @@ released as git tags `vX.Y.Z`.  The update manager shows this version.
   functions, and newer versions of Klipper, Moonraker or KlipperScreen
   that only bring fixes.
 
+## v1.7.3 (2026-12-01)
+
+- **Calibrations saved at once:** calibration results and PID values
+  are written to the eMMC right away, so switching off at the power
+  switch shortly after a calibration no longer loses them.
+- **New Klipper modules after updates:** the J1 modules are linked into
+  Klipper at every start, so a module that a later update brings is
+  found without a new installation.
+- `SNAPMAKER_PROBE_XY_CENTER` only runs in a calibration session (outside
+  one it stopped with a StallGuard error before the nozzle touched).
+
 ## v1.7.2 (2026-12-01)
 
 - **J1 files survive a hard recovery:** a hard recovery of Klipper or
