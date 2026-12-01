@@ -1,6 +1,9 @@
 #!/bin/bash
 # Recreate the J1 files inside an upstream checkout after Moonraker replaces it.
 set -eu
+# Runs right after every update (service restart): write the new files to
+# the eMMC now, a switch-off within the ext4 commit time would empty them
+trap sync EXIT
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 # Keep a linked path out of the git status of Klipper or KlipperScreen,
