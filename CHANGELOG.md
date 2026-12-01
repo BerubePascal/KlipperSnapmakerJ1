@@ -14,7 +14,7 @@ released as git tags `vX.Y.Z`.  The update manager shows this version.
   functions, and newer versions of Klipper, Moonraker or KlipperScreen
   that only bring fixes.
 
-## Unreleased
+## v1.8.0 (2026-12-01)
 
 - **USB stick:** the files of a FAT32 stick in the USB port show in the
   folder `usb` of **Print** and of Mainsail (read only).  While a stick is
