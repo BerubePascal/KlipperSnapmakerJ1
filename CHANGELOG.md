@@ -14,6 +14,19 @@ released as git tags `vX.Y.Z`.  The update manager shows this version.
   functions, and newer versions of Klipper, Moonraker or KlipperScreen
   that only bring fixes.
 
+## Unreleased
+
+- **USB stick:** the files of a FAT32 stick in the USB port show in the
+  folder `usb` of **Print** and of Mainsail (read only).  While a stick is
+  plugged in, the orange **USB** at the top of **Print** opens it.  A
+  stick already plugged in during the update shows after plugging it in
+  again.
+
+- **Updates saved at once:** the files of an update are written to the
+  eMMC as soon as Klipper or KlipperScreen restarts after it.  Switching
+  off shortly after an update could leave empty files behind, and Klipper
+  then stopped with "Option 'hw_version_pin' is not valid".
+
 ## v1.7.3 (2026-12-01)
 
 - **Calibrations saved at once:** calibration results and PID values

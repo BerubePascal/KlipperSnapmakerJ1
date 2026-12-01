@@ -1,0 +1,5 @@
+# USB stick (FAT32) read only in the G-code folder, so that KlipperScreen and
+# Mainsail list its files; unmounted when it is pulled (systemd binds the
+# mount to the device).  No fsck: it could write to the stick.
+# shortcut: one stick and one partition at a time, a second one is not shown
+ACTION=="add", SUBSYSTEM=="block", ENV{ID_BUS}=="usb", ENV{ID_FS_TYPE}=="vfat", RUN+="/usr/bin/systemd-mount --no-block --fsck=no -o ro,nosuid,nodev,noexec,uid=1000,gid=1000,utf8 $devnode /home/pi/printer_data/gcodes/usb"

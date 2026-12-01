@@ -63,6 +63,8 @@ Raspberry Pi, no extra screen, no wiring.
   and watch the print in Mainsail.
 
   <img src="docs/manual/webcam.jpg" width="480" alt="USB webcam in the USB port of the J1">
+- **Print from a USB stick.** Plug in a FAT32 stick and print its files
+  from the screen or from Mainsail.
 - **Your slicer profiles keep working.** Files sliced with the J1
   profiles (for example in OrcaSlicer) print without changes, in every
   IDEX mode.

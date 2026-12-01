@@ -181,6 +181,23 @@ diameter, slicer, estimated time and the duration of the last print.
 The buttons at the top choose the [print mode](#print-modes).  **Print**
 starts the file, **Delete** removes it.
 
+### Files on a USB stick
+
+A USB stick in the USB port of the display module shows as the folder
+`usb` in **Print** and in the G-code files of Mainsail.  While a stick is
+plugged in, **USB** at the top of **Print** opens it directly; a second
+tap goes back to the files on the printer.  The stick needs
+the FAT32 format (exFAT and NTFS are not read).  The printer only reads
+it: files cannot be deleted or uploaded there, and it can be pulled at
+any time when no print from it runs.  Its files show without thumbnail
+and estimated time.  The folder stays empty when no stick is plugged in.
+
+**Do not pull the stick during a print from it.**  The printer reads the
+file during the whole print, so the print stops with an error, and a
+[power loss recovery](#power-loss-recovery) needs the same stick in the
+port.  For long prints copy the file to the printer first: download it
+from the folder `usb` in Mainsail and upload it again.
+
 ### Nozzle diameter check
 
 ![Inconsistent nozzle diameter](manual/nozzle-check.png)
@@ -1209,6 +1226,7 @@ the stock firmware stopped them anyway.  Reported to Snapmaker in
 | Heaters | stock limits and protections; a missing hotend only blocks its heater; temperatures without a valid reading show N/A |
 | Light and screen | case light in four steps, dimmed after a time without touch; the screen switches off after 15 minutes |
 | Network | WLAN symbol with signal strength and the address of the web interface; network name `<name>.local` |
+| USB stick | files on a FAT32 stick in the folder `usb` of Print and Mainsail, read only |
 | Webcam | a USB webcam (UVC with MJPEG) streams to Mainsail while it is plugged in |
 | Noise | the stock noise modes (normal, silent, loud), set by the slicer (`M2000 S113`) or `SNAPMAKER_NOISE_MODE`; every print starts in normal mode |
 | Firmware | Klipper on the main controller, installed through the factory bootloader; the stock firmware can be installed again the same way |

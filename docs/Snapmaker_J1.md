@@ -626,7 +626,11 @@ KlipperScreen installed:
    runs it before the service starts: the Klipper links at every start
    (an update may bring a new module), the KlipperScreen add-on and
    theme when the checkout lacks its marker in `.git/info` (a hard
-   recovery in the update manager clones a fresh one).  Defaults of the values
+   recovery in the update manager clones a fresh one).  The script ends
+   with `sync`, so that a switch-off right after an update does not leave
+   empty files.  The module also installs the udev rule
+   `scripts/90-j1-usb.rules`, which mounts a FAT32 USB stick read only at
+   `~/printer_data/gcodes/usb`.  Defaults of the values
    calibrated per printer (`position_endstop` and `position_max` of
    `[stepper_z]` and `[dual_carriage]`, `control` and the PID values of
    both nozzles and the bed) are written to `printer.cfg` itself, so
