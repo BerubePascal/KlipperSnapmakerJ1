@@ -14,6 +14,21 @@ released as git tags `vX.Y.Z`.  The update manager shows this version.
   functions, and newer versions of Klipper, Moonraker or KlipperScreen
   that only bring fixes.
 
+## v1.8.1 (2026-12-06)
+
+- **Prints stopped with "Move out of range" at Y 0:** since v1.7.2 the bed
+  center offset of the XY calibration shifts the X and Y frame.  With a
+  negative Y offset the front limit moved above Y 0, so the start G-code
+  of the slicer profiles (`X80 Y0`) and the calibration check print
+  stopped.  Moves that are inside the normal range but out of reach only
+  because of this shift now go to the nearest reachable position (at
+  most the stored offset, up to 5 mm); moves outside the normal range
+  still stop with an error.  Thanks to @Tomrulez (#36).
+- **End of a calibration:** after an XY calibration that moved the frame,
+  the last parking move failed and the heaters stayed on.  The heaters
+  now switch off first, and the parking reads the new limits.  Thanks to
+  @jacob3141 for the analysis (#39).
+
 ## v1.8.0 (2026-12-01)
 
 - **USB stick:** the files of a FAT32 stick in the USB port show in the
