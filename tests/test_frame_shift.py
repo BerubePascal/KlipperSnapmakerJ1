@@ -111,5 +111,29 @@ class FrameShift(unittest.TestCase):
         self.assertEqual(p.printer.scripts[-1], "G28 X Y")
 
 
+class Clamp(unittest.TestCase):
+    def moved(self, shift, target):
+        sent = []
+        nxt = types.SimpleNamespace(move=lambda pos, speed: sent.append(pos))
+        # Y frame shifted by shift: the reachable range is 0..202 - shift
+        kin = types.SimpleNamespace(limits=[(-13., 324.), (-shift, 202. - shift),
+                                            (0., 200.)])
+        probe = types.SimpleNamespace(frame_shift=[0., shift])
+        j1probe.FrameClamp(probe, kin, nxt).move([10., target, 5., 0.], 50.)
+        return sent[0][1]
+
+    def test_y0_with_a_negative_shift_goes_to_the_limit(self):
+        self.assertAlmostEqual(self.moved(-1.11, 0.), 1.11)
+
+    def test_y_max_with_a_positive_shift_goes_to_the_limit(self):
+        self.assertAlmostEqual(self.moved(0.8, 202.), 201.2)
+
+    def test_reachable_and_far_out_moves_stay(self):
+        self.assertEqual(self.moved(-1.11, 50.), 50.)
+        # Outside the configured range: still an error later
+        self.assertEqual(self.moved(-1.11, -0.5), -0.5)
+        self.assertEqual(self.moved(0.8, -0.5), -0.5)
+
+
 if __name__ == "__main__":
     unittest.main()

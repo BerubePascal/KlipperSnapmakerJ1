@@ -369,6 +369,31 @@ class NozzleSwitch:
             if stepper.is_active_axis('x') or stepper.is_active_axis('y'):
                 self.mcu_endstop.add_stepper(stepper)
 
+# The frame shift (bed center offset) moves the X/Y limits by up to
+# max_center_offset.  A move inside the configured range that only the
+# shift put out of reach (G1 Y0 with a negative Y shift, as in the start
+# G-code of the slicer profiles) goes to the nearest reachable position
+# instead of failing; moves outside the configured range still fail.
+class FrameClamp:
+    def __init__(self, probe, kin, next_transform):
+        self.probe = probe
+        self.kin = kin
+        self.next_transform = next_transform
+    def get_position(self):
+        return self.next_transform.get_position()
+    def move(self, newpos, speed):
+        pos = list(newpos)
+        for axis in (0, 1):
+            low, high = self.kin.limits[axis]
+            shift = self.probe.frame_shift[axis]
+            if low > high:
+                continue
+            if shift < 0. and low + shift - 1e-6 <= pos[axis] < low:
+                pos[axis] = low
+            elif shift > 0. and high < pos[axis] <= high + shift + 1e-6:
+                pos[axis] = high
+        self.next_transform.move(pos, speed)
+
 class SnapmakerJ1Probe:
     def __init__(self, config):
         self.printer = config.get_printer()
@@ -430,6 +455,8 @@ class SnapmakerJ1Probe:
         # without a restart; the configured values are the defaults
         self.printer.register_event_handler('klippy:connect',
                                             self._load_calibration)
+        self.printer.register_event_handler('klippy:connect',
+                                            self._install_frame_clamp)
         # The Z offset (baby stepping) saved by the web interface or the
         # touch screen goes into the Z origin too, see _apply_z_offset
         self.pending_z_offset = None
@@ -605,6 +632,12 @@ class SnapmakerJ1Probe:
         kin.axes_min = type(kin.axes_min)(axes_min)
         kin.axes_max = type(kin.axes_max)(axes_max)
         self.frame_shift = list(shift)
+    def _install_frame_clamp(self):
+        # At connect, after bed_mesh registered its transform in its init
+        gcode_move = self.printer.lookup_object('gcode_move')
+        kin = self.printer.lookup_object('toolhead').get_kinematics()
+        clamp = FrameClamp(self, kin, None)
+        clamp.next_transform = gcode_move.set_move_transform(clamp, force=True)
     # snap_j1_t1_endstop is stored without the frame shift
     def _set_t1_endstop(self, endstop):
         self._set_rail_endstop(self._dc_rails()[1].rail,

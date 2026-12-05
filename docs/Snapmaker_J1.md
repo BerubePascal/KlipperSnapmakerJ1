@@ -1000,7 +1000,12 @@ and Y frame: the endstops and travel ranges of both carriages and of Y
 move by it, so nominal coordinates (calibration points, slicer files,
 macros) land on the same place of every bed.  A new XY calibration
 measures in the shifted frame and adds what remains; the stored
-`snap_j1_t1_endstop` is without the shift.
+`snap_j1_t1_endstop` is without the shift.  The shift takes up to
+`max_center_offset` from one end of an axis (with a negative Y offset,
+Y 0 lies before the endstop).  A G-code move inside the configured range
+that only the shift put out of reach goes to the nearest reachable
+position instead of failing (a G-code move transform, like the bed
+mesh); moves outside the configured range still fail.
 
 `SNAPMAKER_CAL_DATUM` also sets the Z origin (bed reference plus plate
 thickness) unless `ORIGIN=0` is given; like the stock firmware, the bed
