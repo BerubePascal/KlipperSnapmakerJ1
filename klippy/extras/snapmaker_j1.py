@@ -909,11 +909,18 @@ def _install_recovery_hooks():
         if reload_needed:
             subprocess.run(["sudo", "-n", "systemctl", "daemon-reload"],
                            check=True, timeout=15)
-        # USB stick in the G-code folder (udev rereads changed rules itself)
-        rules = os.path.join(os.path.dirname(script), "90-j1-usb.rules")
-        dest = "/etc/udev/rules.d/90-j1-usb.rules"
-        if os.path.isfile(rules):
-            with open(rules, "rb") as f:
+        # USB stick in the G-code folder (udev rereads changed rules itself);
+        # Wi-Fi power saving off (NetworkManager applies it at the next
+        # connect, the OS image of a newer install ZIP has the same file)
+        for name, dest in (
+                ("90-j1-usb.rules", "/etc/udev/rules.d/90-j1-usb.rules"),
+                ("90-snapmaker-j1-wifi-powersave.conf",
+                 "/etc/NetworkManager/conf.d/"
+                 "90-snapmaker-j1-wifi-powersave.conf")):
+            src = os.path.join(os.path.dirname(script), name)
+            if not os.path.isfile(src):
+                continue
+            with open(src, "rb") as f:
                 expected = f.read()
             current = None
             if os.path.isfile(dest):
@@ -921,7 +928,7 @@ def _install_recovery_hooks():
                     current = f.read()
             if current != expected:
                 subprocess.run(["sudo", "-n", "install", "-D", "-m", "644",
-                                rules, dest], check=True, timeout=10)
+                                src, dest], check=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
         logging.exception("Installing J1 recovery hooks")
 

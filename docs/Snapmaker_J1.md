@@ -630,7 +630,10 @@ KlipperScreen installed:
    with `sync`, so that a switch-off right after an update does not leave
    empty files.  The module also installs the udev rule
    `scripts/90-j1-usb.rules`, which mounts a FAT32 USB stick read only at
-   `~/printer_data/gcodes/usb`.  Defaults of the values
+   `~/printer_data/gcodes/usb`, and the NetworkManager file
+   `scripts/90-snapmaker-j1-wifi-powersave.conf`, which switches Wi-Fi
+   power saving off (it delayed packets and Mainsail lost its
+   connection; it applies from the next connect).  Defaults of the values
    calibrated per printer (`position_endstop` and `position_max` of
    `[stepper_z]` and `[dual_carriage]`, `control` and the PID values of
    both nozzles and the bed) are written to `printer.cfg` itself, so

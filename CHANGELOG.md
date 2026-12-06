@@ -14,6 +14,13 @@ released as git tags `vX.Y.Z`.  The update manager shows this version.
   functions, and newer versions of Klipper, Moonraker or KlipperScreen
   that only bring fixes.
 
+## Unreleased
+
+- **Mainsail lost its connection during prints:** Wi-Fi power saving held
+  packets back (pings up to 111 ms instead of 21 ms).  It is now switched
+  off on printers installed with an older install ZIP too; it takes
+  effect after the next restart of the printer.
+
 ## v1.8.1 (2026-12-06)
 
 - **Prints stopped with "Move out of range" at Y 0:** since v1.7.2 the bed
