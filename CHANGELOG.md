@@ -14,8 +14,29 @@ released as git tags `vX.Y.Z`.  The update manager shows this version.
   functions, and newer versions of Klipper, Moonraker or KlipperScreen
   that only bring fixes.
 
-## Unreleased
+## v1.9.0 (2026-12-09)
 
+- **Extruder Calibration** in the calibration menu: calibrates how much
+  filament each nozzle feeds (its `rotation_distance`).  Choose the
+  material or the nozzle temperature, mark the filament 120 mm above the
+  toolhead, the nozzle feeds 100 mm off its wiper, and you enter the
+  rest.  The new value applies at once and is stored; Check Again
+  repeats the measurement, Restore Default returns to `printer.cfg`.
+  The calibration list scrolls now.  Thanks to @jacob3141 (#38).
+- **Bed leveling on the build plate:** Heated Bed Leveling with Assist
+  Mode off has a new switch **With Build Plate**: the left nozzle and
+  the bed heat, you clean the nozzle, and the bed is leveled with the
+  calibration card or paper on the hot build plate, for beds that warp
+  when heated.  Thanks to @Tomrulez (#36).
+- **PID Auto Tune of several heaters:** the selector offers Both Nozzles
+  and All Heaters, tuned one after another with one start.
+- **Temperatures by hand:** the material choice of the test prints and
+  of the extruder calibration has fields for the nozzle and bed
+  temperatures, for filaments that need other values than PLA, PETG or
+  ABS.
+- **Easier to tap:** the Assist Mode and With Build Plate switches react
+  to a tap on their label too; choice dialogs with fewer than three
+  entries are centered.
 - **Mainsail lost its connection during prints:** Wi-Fi power saving held
   packets back (pings up to 111 ms instead of 21 ms).  It is now switched
   off on printers installed with an older install ZIP too; it takes
