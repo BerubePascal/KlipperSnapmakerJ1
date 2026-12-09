@@ -31,6 +31,7 @@ def macro_gcode(name):
 def render(name, params, printer):
     # Klipper's delimiters: {% %} and { }
     env = jinja2.Environment("{%", "%}", "{", "}")
+    env.globals["action_respond_info"] = lambda msg: ""
     out = env.from_string(macro_gcode(name)).render(params=params,
                                                      printer=printer)
     return [line for line in out.splitlines() if line.strip()]
@@ -60,6 +61,28 @@ class CalTemp(unittest.TestCase):
                          ["M104 T0 S0.0"])
         self.assertEqual(self.cal_temp(40, 90, CMD="M140", S="0"),
                          ["M140 S0.0"])
+
+
+@unittest.skipUnless(jinja2, "Jinja2 not installed")
+class CalMaterial(unittest.TestCase):
+    def material(self, **params):
+        return render("SNAPMAKER_CAL_MATERIAL", params, {})[:2]
+
+    def test_material_values(self):
+        self.assertEqual(self.material(MATERIAL="petg"), [
+            "SET_GCODE_VARIABLE MACRO=SNAPMAKER_CAL_MATERIAL"
+            " VARIABLE=nozzle_delta VALUE=30",
+            "SET_GCODE_VARIABLE MACRO=SNAPMAKER_CAL_MATERIAL"
+            " VARIABLE=bed VALUE=75"])
+
+    def test_temperatures_set_by_hand(self):
+        # The delta is taken to PLA's 210C, as the files are sliced
+        self.assertEqual(self.material(MATERIAL="PLA", NOZZLE="225",
+                                       BED="70"), [
+            "SET_GCODE_VARIABLE MACRO=SNAPMAKER_CAL_MATERIAL"
+            " VARIABLE=nozzle_delta VALUE=15",
+            "SET_GCODE_VARIABLE MACRO=SNAPMAKER_CAL_MATERIAL"
+            " VARIABLE=bed VALUE=70"])
 
 
 if __name__ == "__main__":

@@ -21,6 +21,14 @@ FILE_TAIL_SIZE = 128 * 1024
 # PID gains of a heater from PID_CALIBRATE (save_variables), used instead
 # of those in printer.cfg
 PID_VARIABLE = 'snap_j1_pid_%s'
+# Calibrated rotation_distance of an extruder (save_variables), used
+# instead of the one in printer.cfg
+ROTATION_VARIABLE = 'snap_j1_rotation_distance_%s'
+EXTRUDERS = ('extruder', 'extruder1')
+# Extruder calibration: the user marks the filament this far above the
+# toolhead, the printer feeds the second length
+CAL_MARK = 120.
+CAL_FEED = 100.
 # Temperature peaks Klipper's autotune measures before it is done
 PID_PEAKS = 12
 # Below the target by more than this, a nozzle heats at full power
@@ -200,10 +208,14 @@ class SnapmakerJ1:
         self.pid_abort = False
         self.pid_defaults = {}
         self.pid_stored = set()
+        self.rotation_defaults = {}
+        self.rotation_stored = set()
         self.printer.lookup_object('webhooks').register_endpoint(
             'snapmaker_j1/pid_abort', self._handle_pid_abort)
         self.printer.register_event_handler('klippy:connect',
                                             self._load_pid_gains)
+        self.printer.register_event_handler('klippy:connect',
+                                            self._load_rotation_distances)
         self.printer.register_event_handler('klippy:ready', self._handle_ready)
         self.printer.register_event_handler('klippy:shutdown',
                                             self._handle_shutdown)
@@ -219,6 +231,10 @@ class SnapmakerJ1:
         self.gcode.register_command(
             'SNAPMAKER_PID_RESET', self.cmd_SNAPMAKER_PID_RESET,
             desc=self.cmd_SNAPMAKER_PID_RESET_help)
+        for name in ('CALIBRATE', 'RESET'):
+            cmd = 'SNAPMAKER_EXTRUDER_' + name
+            self.gcode.register_command(cmd, getattr(self, 'cmd_' + cmd),
+                                        desc=getattr(self, 'cmd_%s_help' % cmd))
         # Print mode choice for the web interface (as the print dialog of
         # the touch screen): the file, its analysis and a busy flag
         self.pm = {'filename': None, 'info': None, 'busy': False}
@@ -572,6 +588,71 @@ class SnapmakerJ1:
                              if tune else 0.),
                 'gains': gains, 'defaults': dict(self.pid_defaults),
                 'stored': sorted(self.pid_stored)}
+    # Extruder calibration (rotation_distance)
+    def _extruder_stepper(self, name):
+        return self.printer.lookup_object(name).extruder_stepper.stepper
+    def _load_rotation_distances(self):
+        svv = self.printer.lookup_object('save_variables', None)
+        variables = svv.allVariables if svv is not None else {}
+        settings = self.printer.lookup_object('configfile').get_status(
+            self.reactor.monotonic())['settings']
+        for name in EXTRUDERS:
+            if name not in settings:
+                continue
+            self.rotation_defaults[name] = settings[name]['rotation_distance']
+            value = variables.get(ROTATION_VARIABLE % (name,))
+            if value is not None:
+                self.rotation_stored.add(name)
+                # Before any move: no step generation to flush
+                self._extruder_stepper(name).set_rotation_distance(value)
+    def _set_rotation_distance(self, gcmd, name, value, store):
+        state = self.printer.lookup_object('print_stats').get_status(
+            self.reactor.monotonic())['state']
+        if state in ('printing', 'paused'):
+            raise gcmd.error("Not possible while printing")
+        # As Klipper's SET_EXTRUDER_ROTATION_DISTANCE
+        self.printer.lookup_object('toolhead').flush_step_generation()
+        self._extruder_stepper(name).set_rotation_distance(value)
+        self.gcode.run_script_from_command(
+            "SAVE_VARIABLE VARIABLE=%s VALUE=%s" % (
+                ROTATION_VARIABLE % (name,),
+                "%.4f" % (value,) if store else "None"))
+        os.sync()
+    def _extruder_name(self, gcmd):
+        name = gcmd.get('EXTRUDER', 'extruder')
+        if name not in self.rotation_defaults:
+            raise gcmd.error("Unknown extruder %s" % (name,))
+        return name
+    cmd_SNAPMAKER_EXTRUDER_CALIBRATE_help = (
+        "Calibrate rotation_distance from the filament left of the %g mm"
+        " mark after feeding %g mm (EXTRUDER= REMAINING=)"
+        % (CAL_MARK, CAL_FEED))
+    def cmd_SNAPMAKER_EXTRUDER_CALIBRATE(self, gcmd):
+        name = self._extruder_name(gcmd)
+        old = self._extruder_stepper(name).get_rotation_distance()[0]
+        try:
+            new = calc_rotation_distance(old, gcmd.get_float('REMAINING'))
+        except ValueError as e:
+            raise gcmd.error(str(e))
+        self._set_rotation_distance(gcmd, name, new, True)
+        self.rotation_stored.add(name)
+        gcmd.respond_info("rotation_distance of %s: %.4f -> %.4f, applied and"
+                          " stored" % (name, old, new))
+    cmd_SNAPMAKER_EXTRUDER_RESET_help = (
+        "Use the rotation_distance of printer.cfg again (EXTRUDER=)")
+    def cmd_SNAPMAKER_EXTRUDER_RESET(self, gcmd):
+        name = self._extruder_name(gcmd)
+        self._set_rotation_distance(gcmd, name, self.rotation_defaults[name],
+                                    False)
+        self.rotation_stored.discard(name)
+        gcmd.respond_info("rotation_distance of %s from printer.cfg: %.4f"
+                          % (name, self.rotation_defaults[name]))
+    def _rotation_status(self):
+        return {'values': {n: round(self._extruder_stepper(n)
+                                    .get_rotation_distance()[0], 4)
+                           for n in self.rotation_defaults},
+                'defaults': dict(self.rotation_defaults),
+                'stored': sorted(self.rotation_stored)}
     def _print_paused(self, eventtime):
         # Time the current (or last) print spent paused; print_stats only
         # reports total_duration with the pauses and print_duration without
@@ -594,7 +675,8 @@ class SnapmakerJ1:
                 'nozzle_t1': self._nozzle_info(1),
                 'nozzle_check': dict(self.nozzle_check),
                 'bed_feedback': self.bed_feedback_state,
-                'pid': self._pid_status(eventtime)}
+                'pid': self._pid_status(eventtime),
+                'rotation_distance': self._rotation_status()}
     cmd_SNAPMAKER_QUERY_HARDWARE_help = "Report board revision and nozzles"
     def cmd_SNAPMAKER_QUERY_HARDWARE(self, gcmd):
         msg = ["Board revision: configured %d, detected %s (%s mV)"
@@ -878,6 +960,14 @@ class SnapmakerJ1:
             self.gcode.run_script(pf.print_command(copy, mode))
         self._pm_thread(lambda: pf.make_copy(filename, info['layer_pos'],
                                              offset, gcodes, mode), done)
+
+def calc_rotation_distance(current, remaining, mark=CAL_MARK, feed=CAL_FEED):
+    fed = mark - remaining
+    # More off than this: a wrong mark or slipping filament, not the extruder
+    if abs(fed - feed) > .1 * feed:
+        raise ValueError("%.1f mm fed instead of %.0f mm: more than 10%% off,"
+                         " check the mark and measure again" % (fed, feed))
+    return current * fed / feed
 
 def _install_recovery_hooks():
     # The J1 updater restarts Klipper even when the display is unavailable.

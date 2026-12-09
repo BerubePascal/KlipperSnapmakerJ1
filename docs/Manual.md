@@ -383,17 +383,20 @@ writes itself.
 
 The calibration menu reproduces the "Calibration" page of the stock J1
 display: the same five calibrations with the same steps, pictures and
-animations.  It adds two entries: PID Auto Tune and Build Plate.
+animations.  It adds three entries: PID Auto Tune, Extruder Calibration
+and Build Plate.
 
 ![Calibration menu](manual/cal-menu-bed.png)
 
-- **Left:** the calibrations.  The two entries below the line are
-  optional.
+- **Left:** the calibrations.  The entries below the line are optional;
+  drag the list up to reach the last one.
 - **Right:** what the selected calibration does.
 - **Assist Mode:** switches between the assisted workflow, which measures
   with the nozzle contact sensors, and the manual workflow with the
   calibration card.  It is available for Heated Bed Leveling, Z Offset
-  Calibration and XY Offset Calibration.  The choice is kept.
+  Calibration and XY Offset Calibration.  The choice is kept.  With
+  Assist Mode off, Heated Bed Leveling also shows **With Build Plate**
+  (see below).
   Use the manual workflow with coated nozzles: the coating can keep the
   contact sensor from detecting the bed or the calibration feature.  An
   assisted calibration stops with "No nozzle contact" when a nozzle does
@@ -414,7 +417,10 @@ Run Vibration Compensation once, and again after mechanical changes.
 the Load Filament page you choose PLA, PETG or ABS; for PETG the
 nozzles print 30 °C hotter and the bed is at 75 °C, for ABS 40 °C
 hotter and 90 °C.  The standby temperature of the waiting nozzle rises
-by the same amount.  While a test print runs, **Fine Tuning** next to
+by the same amount.  Below the material, **Nozzle** and **Bed** show the
+printing temperatures (PLA 210 °C and 60 °C); change them with the
+buttons for a filament that needs other temperatures.  Choosing a
+material resets them.  While a test print runs, **Fine Tuning** next to
 Pause opens the fine tuning page (Z offset, speed, flow); Back returns to
 the calibration.
 
@@ -488,6 +494,31 @@ calibration menu.
 The jog buttons move the bed by -1, -0.1, -0.05, +0.05, +0.1 and +1 mm,
 and Z shows the current height.  The manual workflow stores the rear
 reference height (the Z origin).
+
+#### Manual workflow on the build plate (With Build Plate)
+
+Switch Assist Mode off and **With Build Plate** on.  This levels the bed
+once more on the build plate with the bed hot, for beds that warp when
+heated: the other workflows measure on the datum pads of the bare bed,
+so a bed that bends when hot can still give an uneven first layer.
+Nothing is measured or stored; you set the two front wheels by feel, as
+in the manual workflow above.  Run it after the leveling on the bare
+bed; the next leveling on the bare bed undoes it.
+
+1. Put the build plate on and clean it.
+2. The left nozzle heats to 220 °C and the bed to 60 °C, or keeps a
+   higher target: to level at your printing temperature, set the bed to
+   it before you start.
+3. The nozzles move out of their parking positions: brush the left one
+   clean.
+4. At the rear center point, place the calibration card or a sheet of
+   paper under the left nozzle and lower it until the card has slight
+   resistance.  This point is the reference; it has no wheel.
+5. At the front left point, turn the left wheel until the card has the
+   same resistance.
+6. Same at the front right point with the right wheel.
+
+The heaters switch off at the end.
 
 ### Z Offset Calibration
 
@@ -614,16 +645,19 @@ The chosen frequencies apply at once and are kept.
 
 ### PID Auto Tune
 
-Tunes the temperature control of one heater.  The nozzles are tuned at
+Tunes the temperature control of one heater, or of several one after
+another.  The nozzles are tuned at
 235 °C, as on the stock firmware, and the bed at 60 °C.
 
 ![PID auto tune](manual/cal-menu-pid.png)
 
 - **The page** lists the PID values (Kp / Ki / Kd) of all three heaters,
   each marked "default" or "tuned".
-- **The selector** at the bottom chooses Left Nozzle, Right Nozzle or
-  Heated Bed.
-- **Restore Default** returns the selected heater to the values of the
+- **The selector** at the bottom chooses Left Nozzle, Right Nozzle,
+  Heated Bed, **Both Nozzles** or **All Heaters**.  Both Nozzles and All
+  Heaters tune the heaters one after another with one start: when one
+  has finished, the next starts by itself after a few seconds.
+- **Restore Default** returns the selected heaters to the values of the
   configuration.
 
 <table>
@@ -631,9 +665,42 @@ Tunes the temperature control of one heater.  The nozzles are tuned at
 <td><img src="manual/pid-2-result.png" width="420"><br>2. While it runs, the page shows the temperature and the progress. At the end it shows the new values.</td></tr>
 </table>
 
-An auto tune takes about 5 to 15 minutes.  **Quit** aborts it and keeps
-the old values.  The new values apply at once and are stored; Save Config
+An auto tune takes about 5 to 15 minutes per heater.  **Quit** aborts
+it and keeps the old values of that heater; heaters already tuned keep
+their new values.  The new values apply at once and are stored; Save Config
 is not needed.
+
+### Extruder Calibration
+
+Calibrates how much filament a nozzle feeds (`rotation_distance` of its
+extruder).  The extruders differ by a few percent from the default
+(23.091); a slicer's flow setting is per filament, not per extruder.
+
+- **The page** lists the value of both extruders, each marked "default"
+  or "calibrated".
+- **The selector** chooses Left Nozzle or Right Nozzle.
+- **Restore Default** returns the selected extruder to the value of the
+  configuration.
+
+1. **Start page:** choose the material of the loaded filament (PLA
+   210 °C, PETG 240 °C, ABS 250 °C), or set the nozzle temperature
+   with the buttons.
+2. **Heat Nozzle:** the nozzles move off their parking wipers and the
+   nozzle heats to that temperature.  Filament must be loaded.
+3. **Mark the Filament:** mark the filament 120 mm above the point where
+   it enters the toolhead, as exactly as you can.
+4. **Feed Filament:** the printer feeds 100 mm slowly (about one minute)
+   into free air, off the wiper.
+5. **Measure the Rest:** measure how far the mark is still above the
+   toolhead and enter it (steps of 0.1, 0.5 and 1 mm).  20 mm means the
+   extruder feeds exactly.  New value = old value × (120 − rest) / 100.  A result more
+   than 10 % off is refused (wrong mark or slipping filament).
+6. **Calibrated:** the new value applies at once and is stored.  **Check
+   Again** feeds once more: about 20 mm should be left.  Next switches
+   the nozzle off.
+
+The stored value is used instead of `rotation_distance` in
+`printer.cfg`.
 
 ### Build Plate
 

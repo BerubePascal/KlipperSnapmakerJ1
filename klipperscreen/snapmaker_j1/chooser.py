@@ -40,7 +40,10 @@ def _show(screen, combo, title):
                     vexpand=True, valign=Gtk.Align.CENTER)
     label = Gtk.Label(wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR)
     label.set_markup("<big><b>%s</b></big>" % title)
-    grid.attach(label, 0, 0, COLUMNS, 1)
+    # Fewer entries than columns: as many columns as entries, so that
+    # the buttons are centered under the title
+    columns = min(COLUMNS, len(combo.get_model())) or 1
+    grid.attach(label, 0, 0, columns, 1)
     dialog = None
     active = combo.get_active()
     # Gtk.ComboBoxText keeps (text, id), KlipperScreen's ComboBoxPlus
@@ -58,7 +61,7 @@ def _show(screen, combo, title):
         if i == active:
             button.get_style_context().add_class("dialog-primary")
         button.connect("clicked", chosen, i)
-        grid.attach(button, i % COLUMNS, 1 + i // COLUMNS, 1, 1)
+        grid.attach(button, i % columns, 1 + i // columns, 1, 1)
     scroll = gtk.ScrolledWindow()
     scroll.add(grid)
     dialog = gtk.Dialog(title, [{"name": _("Cancel"),
