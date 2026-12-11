@@ -4,6 +4,10 @@
 <img src="docs/img/klipper-snapmaker-j1.png" width="900" alt="Snapmaker J1 running Klipper">
 </p>
 
+<p align="center">
+<a href="docs/Manual.md"><img src="https://img.shields.io/badge/User_manual-every_screen,_step_by_step-ff8a00?style=for-the-badge&logo=bookstack&logoColor=white" alt="User manual: every screen, step by step"></a>
+</p>
+
 <table>
 <tr>
 <td>
@@ -20,7 +24,7 @@ If this project is useful to you, you can also
 [buy me a coffee](https://buymeacoffee.com/3pjgRWxRFB).  This helps me to
 keep up my work 🥳  Hope you enjoy it!
 
-<a href="https://buymeacoffee.com/3pjgRWxRFB"><img src="https://img.shields.io/badge/Buy_me_a_coffee-support_this_project-ffdd00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy me a coffee"></a>
+<a href="https://www.buymeacoffee.com/3pjgRWxRFB"><img src="https://img.buymeacoffee.com/button-api/?text=Buy%20me%20a%20coffee&emoji=&slug=3pjgRWxRFB&button_colour=FFDD00&font_colour=000000&font_family=Cookie&outline_colour=000000&coffee_colour=ffffff" alt="Buy me a coffee"></a>
 
 </td>
 </tr>
@@ -39,7 +43,7 @@ guided calibrations, the pictures and the animations of the J1.  No extra
 Raspberry Pi, no extra screen, no wiring.
 
 <p align="center">
-<img src="docs/manual/main-menu.png" width="860" alt="Main menu on the J1 touch screen">
+<img src="docs/manual/main-menu.png" width="860" alt="Home page on the J1 touch screen">
 </p>
 
 ## Why Klipper on the J1
@@ -52,12 +56,15 @@ Raspberry Pi, no extra screen, no wiring.
   Klipper community.
 - **A web interface.** Mainsail in every browser of your network: watch
   and control prints, upload files, edit the configuration.
-- **A service page.** Heat the nozzles, load and unload filament (both
-  at once), move the nozzles in for cleaning, distribute fresh grease.
+- **A home page for the daily work.** Heat the nozzles and the bed
+  with temperature gauges, load and unload filament (both at once), move
+  the nozzles in for cleaning, distribute fresh grease.
 - **A webcam.** Plug a USB webcam into the USB port of the display module
   and watch the print in Mainsail.
 
   <img src="docs/manual/webcam.jpg" width="480" alt="USB webcam in the USB port of the J1">
+- **Print from a USB stick.** Plug in a FAT32 stick and print its files
+  from the screen or from Mainsail.
 - **Your slicer profiles keep working.** Files sliced with the J1
   profiles (for example in OrcaSlicer) print without changes, in every
   IDEX mode.
@@ -172,7 +179,7 @@ installer) and the Klipper system in the folder `install`.
 
 > [!CAUTION]
 > **This takes a while: about 7 minutes.  Do not pull the USB
-> stick and do not switch the printer off until the Klipper main menu
+> stick and do not switch the printer off until the Klipper home page
 > appears.**  The printer restarts by itself on the way and the screen
 > stays dark for a while; that is normal.  A stick pulled in the middle can
 > leave the printer unable to start.
@@ -192,7 +199,7 @@ installer) and the Klipper system in the folder `install`.
      the files on the stick and writes the Klipper system (a few
      minutes);
    - the first start of Klipper installs the Klipper firmware on the
-     main controller (about a minute), then the Klipper main menu
+     main controller (about a minute), then the Klipper home page
      appears.
 4. **Connect to your network** under **More → Network → WLAN**
    (required).  The clock, the updates and the web interface need it;
@@ -255,7 +262,7 @@ screens.
 
 ## Status
 
-**Version 1.6.0** ([changelog](CHANGELOG.md)), with the
+**Version 1.9.0** ([changelog](CHANGELOG.md)), with the
 [installation package](https://github.com/Nimrasol/KlipperSnapmakerJ1-os/releases/latest).
 Runs on the J1, with Klipper, Moonraker and
 KlipperScreen on the display module: printing, the calibration menu and

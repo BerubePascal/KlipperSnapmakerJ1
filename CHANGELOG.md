@@ -6,11 +6,127 @@ released as git tags `vX.Y.Z`.  The update manager shows this version.
 - **MAJOR:** changes that need action from the user, for example a new
   main controller firmware, a new display system or a configuration that
   has to be adapted by hand.
-- **MINOR:** new functions, and moving to newer tested versions of
-  Klipper, Moonraker or KlipperScreen (`versions.conf`).
-- **PATCH:** fixes.
+- **MINOR:** something new the user notices: new functions, pages or
+  settings, or a changed way of using the printer.  Also newer versions
+  of Klipper, Moonraker or KlipperScreen (`versions.conf`) that bring
+  such changes.
+- **PATCH:** everything else: fixes, small improvements of existing
+  functions, and newer versions of Klipper, Moonraker or KlipperScreen
+  that only bring fixes.
 
-## Unreleased
+## v1.9.0 (2026-12-09)
+
+- **Extruder Calibration** in the calibration menu: calibrates how much
+  filament each nozzle feeds (its `rotation_distance`).  Choose the
+  material or the nozzle temperature, mark the filament 120 mm above the
+  toolhead, the nozzle feeds 100 mm off its wiper, and you enter the
+  rest.  The new value applies at once and is stored; Check Again
+  repeats the measurement, Restore Default returns to `printer.cfg`.
+  The calibration list scrolls now.  Thanks to @jacob3141 (#38).
+- **Bed leveling on the build plate:** Heated Bed Leveling with Assist
+  Mode off has a new switch **With Build Plate**: the left nozzle and
+  the bed heat, you clean the nozzle, and the bed is leveled with the
+  calibration card or paper on the hot build plate, for beds that warp
+  when heated.  Thanks to @Tomrulez (#36).
+- **PID Auto Tune of several heaters:** the selector offers Both Nozzles
+  and All Heaters, tuned one after another with one start.
+- **Temperatures by hand:** the material choice of the test prints and
+  of the extruder calibration has fields for the nozzle and bed
+  temperatures, for filaments that need other values than PLA, PETG or
+  ABS.
+- **Easier to tap:** the Assist Mode and With Build Plate switches react
+  to a tap on their label too; choice dialogs with fewer than three
+  entries are centered.
+- **Mainsail lost its connection during prints:** Wi-Fi power saving held
+  packets back (pings up to 111 ms instead of 21 ms).  It is now switched
+  off on printers installed with an older install ZIP too; it takes
+  effect after the next restart of the printer.
+
+## v1.8.1 (2026-12-06)
+
+- **Prints stopped with "Move out of range" at Y 0:** since v1.7.2 the bed
+  center offset of the XY calibration shifts the X and Y frame.  With a
+  negative Y offset the front limit moved above Y 0, so the start G-code
+  of the slicer profiles (`X80 Y0`) and the calibration check print
+  stopped.  Moves that are inside the normal range but out of reach only
+  because of this shift now go to the nearest reachable position (at
+  most the stored offset, up to 5 mm); moves outside the normal range
+  still stop with an error.  Thanks to @Tomrulez (#36).
+- **End of a calibration:** after an XY calibration that moved the frame,
+  the last parking move failed and the heaters stayed on.  The heaters
+  now switch off first, and the parking reads the new limits.  Thanks to
+  @jacob3141 for the analysis (#39).
+
+## v1.8.0 (2026-12-01)
+
+- **USB stick:** the files of a FAT32 stick in the USB port show in the
+  folder `usb` of **Print** and of Mainsail (read only).  While a stick is
+  plugged in, the orange **USB** at the top of **Print** opens it.  A
+  stick already plugged in during the update shows after plugging it in
+  again.
+
+- **Updates saved at once:** the files of an update are written to the
+  eMMC as soon as Klipper or KlipperScreen restarts after it.  Switching
+  off shortly after an update could leave empty files behind, and Klipper
+  then stopped with "Option 'hw_version_pin' is not valid".
+
+## v1.7.3 (2026-12-01)
+
+- **Calibrations saved at once:** calibration results and PID values
+  are written to the eMMC right away, so switching off at the power
+  switch shortly after a calibration no longer loses them.
+- **New Klipper modules after updates:** the J1 modules are linked into
+  Klipper at every start, so a module that a later update brings is
+  found without a new installation.
+- `SNAPMAKER_PROBE_XY_CENTER` only runs in a calibration session (outside
+  one it stopped with a StallGuard error before the nozzle touched).
+
+## v1.7.2 (2026-12-01)
+
+- **J1 files survive a hard recovery:** a hard recovery of Klipper or
+  KlipperScreen in the update manager clones a fresh checkout and so
+  removed the J1 modules, the touch screen add-on and the theme (missing
+  buttons and icons, `snapmaker_j1_probe` unknown).  The J1 files are now
+  recreated when the service starts again.  The manual describes the
+  repair over SSH for printers that were already affected.
+- **Prints centered on the bed:** the bed center offset that the XY
+  calibration measures (where the left nozzle finds the calibration
+  feature in the bed center) now shifts the whole print area, not only
+  the calibration points.  A model sliced for the bed center is printed
+  there, and the left prime line no longer runs over the left edge of
+  the plate.  Prints on a calibrated printer move by its stored offset
+  (usually 1-2 mm); a power loss recovery from before the update would
+  resume shifted by it, so finish or discard such a print first.
+
+## v1.7.1 (2026-11-27)
+
+- **Print end on another page:** when a print ends while another page
+  is open over the print page (for example the temperature page while
+  heating, and the print is cancelled by an error), the touch screen
+  goes back to the print page with the result.  A new print started
+  afterwards no longer shows the print page twice.
+- **Pause keeps the print page:** a pause no longer opens the extrude
+  page over the print page; Resume and Cancel stay on screen.  A
+  filament runout still opens the refill dialog.
+- **Z offset saved during a print:** it is kept until the print ends
+  also when the print ends with an error that stops Klipper (heater
+  error, power loss): it is stored at the next start then.  After a
+  power loss it waits for the recovery of the print.
+- **WLAN symbol:** it reads the connection in the background.  When
+  NetworkManager does not answer (for example a hanging WLAN firmware),
+  the touch screen no longer stops for seconds every 5 seconds.
+- **Klipper v0.14.0** (was v0.13.0-827): the new Klipper release.  Over
+  the last version it only adds documentation and code clean-up.  The
+  main controller firmware stays as it is (no Update Firmware needed).
+- **KlipperScreen v0.4.7-229** (was v0.4.7-217): fixes of KlipperScreen,
+  among them drop-down lists that stay open on touch, a WLAN profile
+  that is removed again when its first connection fails (a wrong
+  password is asked for again), double taps on the on-screen keyboard,
+  and numbers of a constant width.  The radio buttons of the
+  calibration pages keep their look.
+- The update manager offers both together with this release.
+
+## v1.7.0 (2026-11-24)
 
 - **Cancel from a pause:** a print cancelled while paused (for example
   in Mainsail) no longer leaves the touch screen on the extrude page;
@@ -19,43 +135,42 @@ released as git tags `vX.Y.Z`.  The update manager shows this version.
   left toolhead active, as in the stock firmware.  Cura files heat T0
   but never select a tool; when the right toolhead was active from
   before, the print stopped at once with "Extrude below minimum temp".
-- **Home page details** (found in a test with an unpractised user):
-  Home All asks first; a grey Load or Unload says on a tap that the
-  nozzle has to be switched on and hot; a heater that is on shows the
-  target it really heats to; the menu button is hidden while the
-  temperature keypad is open (Back from the menu left the keypad
-  without a way back); a refused temperature stays in the field.
-- **Faster loading:** Load feeds at 320 mm/min instead of 240 (stock),
-  on the home page, the extrude panel and the refill dialog.
-- **Temperature pages in the home page style:** the keypad of the
-  home page and its presets sit in containers, the presets as tiles.
-  More → Temperature shows the heaters as on the home page (orange
-  frame when on, an ON/OFF button each), Cooldown became Heaters Off
-  (all heaters).
-- **Printer state on the home page:** the title bar shows Ready,
-  Heating, what runs (eg Loading T0, Homing) or Busy.
+- **New home page** (board #21): the service page becomes the home
+  page of the touch screen.  One tile per heater with the nozzle
+  diameter, the current and the target temperature (a tap shows the
+  target on a keypad with the material presets) and ON/OFF.  Three
+  temperature gauges (current temperature as an arc, target as a mark;
+  the number red while heating, green at the target, blue while
+  cooling); a tap on them slides in loading and unloading per nozzle and
+  both (a grey button says on a tap that the nozzle has to be on and
+  hot).  Home All (asks first), Service (nozzles in for service), Grease
+  (distribute it), Light, **Motors Off** (new, asks first) and Heaters
+  Off; Print, Move and Calibration below.  The title bar shows the
+  printer state: Ready, Heating, what runs (eg Loading T0, Homing) or
+  Busy.  The gear in the action bar opens the menu, which now also
+  holds Temperature (material presets) and Extrude (any length).
+- **Highest targets as the stock firmware:** the keypads and ON set the
+  nozzles to at most 300°C and the bed to 100°C (the home page keypad
+  took up to 320°C, past the limit of the macros).
+- **More → Temperature in the home page style:** the heaters as on the
+  home page (orange frame when on, ON/OFF each), Cooldown became
+  Heaters Off (all heaters).  During a print ON/OFF is hidden and
+  Heaters Off asks first.
+- **Faster loading:** Load and unload start once the nozzle is 5°C
+  below its target, instead of waiting until the temperature settled
+  within 1°C (a minute or more after the overshoot); Load feeds at
+  320 mm/min instead of 240 (stock), also in the extrude panel and the
+  refill dialog.
+- **Move page:** the X, Y and Z fields no longer touch each other, and
+  the axis inversion switches are hidden in its settings as intended
+  (the patch never applied).
 - **WLAN symbol easier to tap:** its tap area in the title bar is larger,
   so the WLAN window opens without hitting the small symbol exactly.
-- **Load and unload start sooner:** the buttons are ready and the load
-  macros start once the nozzle is 5°C below its target, instead of
-  waiting until the temperature settled within 1°C (a minute or more
-  after the overshoot).
-- **New home page** (board #21): the service page becomes the home
-  page of the touch screen.  One tile per heater with the current and
-  the target temperature (a tap shows the target on a keypad with the
-  material presets) and ON/OFF, loading
-  and unloading per nozzle and both, the service tasks (Home All,
-  Nozzle Service, Distribute Grease, Light) and Print, Move and
-  Calibration on one page, without the temperature graph.  New:
-  **Motors Off** (with a confirmation) and the nozzle diameter per
-  nozzle.  Motors Off and Heaters Off are framed in red.  The
-  gear in the action bar opens the menu, which now also holds
-  Temperature (material presets) and Extrude (any length).
-- **Case light during a print:** More → Light has "Dim after (Printing)"
-  and "Dim to (Printing)", as the screen settings, for example to keep the print lit
-  for the webcam.  The default "As without print" keeps the current
-  behavior.  With the same time as the screen, the case light dims
-  together with it.
+- **Case light during a print:** More → Light has "Dim after
+  (Printing)" and "Dim to (Printing)", as the screen settings, for
+  example to keep the print lit for the webcam.  The default "As
+  without print" keeps the current behavior.  With the same time as the
+  screen, the case light dims together with it.
 - **Stable Mainsail connection over WLAN:** Wi-Fi power saving is
   switched off.  It delayed packets (pings up to 111ms instead of
   21ms) and Mainsail lost its connection during prints.  The add-on

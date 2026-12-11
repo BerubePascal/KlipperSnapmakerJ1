@@ -28,6 +28,13 @@ INDICATOR_LIMIT = 2.5
 INDICATOR_VALID = 0.08
 INDICATOR_VISUAL = 1.
 JOG_STEPS = [-1., -.1, -.05, .05, .1, 1.]
+# Extruder calibration: filament left above the toolhead (mm), its
+# buttons and range (the printer refuses results more than 10 % off)
+FEED_START = 20.
+FEED_STEPS = [-1., -.5, -.1, .1, .5, 1.]
+FEED_MAX = 40.
+# Heaters a heating step waits for unless it names its own
+HEAT_HEATERS = ("extruder", "extruder1", "heater_bed")
 # Lines of the scales of the manual XY test print (mm) and their range
 OFFSET_STEP = .1
 OFFSET_MAX = 1.
@@ -39,12 +46,6 @@ PLATE_MAX = 10.
 PLATE_STEP = .1
 # Seconds between status queries while a PID autotune runs
 PID_POLL = 2
-
-
-def _rgb(color):
-    rgba = Gdk.RGBA()
-    rgba.parse(color)
-    return rgba.red, rgba.green, rgba.blue
 
 
 def _find_image(name):
@@ -144,7 +145,7 @@ class HeightIndicator(Gtk.Box):
         cr.set_line_cap(cairo.LINE_CAP_ROUND)
         cr.set_line_width(stroke)
         # Track fading out to both ends
-        r, g, b = _rgb(S.CARD_TOP)
+        r, g, b = S.rgb(S.CARD_TOP)
         track = cairo.LinearGradient(0, 0, w, 0)
         track.add_color_stop_rgba(0., r, g, b, .2)
         track.add_color_stop_rgba(.5, r, g, b, 1.)
@@ -153,7 +154,7 @@ class HeightIndicator(Gtk.Box):
         cr.move_to(10 * dp, y)
         cr.line_to(w - 10 * dp, y)
         cr.stroke()
-        cr.set_source_rgb(*_rgb(S.EXPLAIN))
+        cr.set_source_rgb(*S.rgb(S.EXPLAIN))
         cr.set_line_width(1.5 * dp)
         cr.move_to(mid, y - 11 * dp)
         cr.line_to(mid, y + 11 * dp)
@@ -161,7 +162,7 @@ class HeightIndicator(Gtk.Box):
         if self.value is None:
             return
         v = self.value
-        cr.set_source_rgb(*_rgb(S.PRIMARY))
+        cr.set_source_rgb(*S.rgb(S.PRIMARY))
         cr.set_line_width(stroke)
         left = mid + w * (v - .5 * INDICATOR_VALID)
         cr.move_to(left, y)
@@ -185,7 +186,7 @@ class HeightIndicator(Gtk.Box):
             cr.paint()
             return
         d = 6 * self.dp * (1 if side else -1)
-        cr.set_source_rgb(*_rgb(S.PRIMARY))
+        cr.set_source_rgb(*S.rgb(S.PRIMARY))
         cr.set_line_width(2.5 * self.dp)
         cr.move_to(x - d / 2., y - abs(d))
         cr.line_to(x + d / 2., y)
@@ -237,6 +238,7 @@ class Panel(ScreenPanel):
         S.install(screen)
         self.menu_items, self.flows = F.build()
         self.assist = {item["key"]: True for item in self.menu_items}
+        self.with_plate = False
         self.selected = 0
         self.flow = None
         self.index = 0
@@ -246,10 +248,13 @@ class Panel(ScreenPanel):
         self.choice = None
         # Material of the test prints (kept while the screen runs)
         self.material = F.MATERIALS[0]
+        self.temps = list(F.MATERIAL_TEMPS[self.material])
         self.offset = [0., 0.]
         self.step_ready = False
         self.plate_thickness = self.plate_value = PLATE_DEFAULT
         self.pid_heater = F.PID_HEATERS[0][0]
+        self.extruder = 'extruder'
+        self.feed = FEED_START
         self.pid_timer = None
         self.pid_aborting = False
         self.menu_box = self._build_menu()
@@ -389,12 +394,11 @@ class Panel(ScreenPanel):
             button.connect("clicked", self._select, i)
             sections.pack_start(button, False, False, 0)
             self.section_buttons.append(button)
-        # ! LOCAL CHANGE (fork): the list scrolls (touch drag), since the
-        # ! added "Bed Mesh" entry makes it taller than the screen
-        scroll = self._gtk.ScrolledWindow()
-        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        scroll.set_hexpand(False)
-        scroll.set_size_request(self._dp(140), -1)
+        # More entries than the screen height: the list is dragged (no
+        # scrollbar: the theme's wide bar would take the space)
+        scroll = Gtk.ScrolledWindow(
+            hscrollbar_policy=Gtk.PolicyType.NEVER,
+            vscrollbar_policy=Gtk.PolicyType.EXTERNAL)
         scroll.add(sections)
         box.pack_start(scroll, False, False, 0)
         self.detail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,
@@ -417,7 +421,10 @@ class Panel(ScreenPanel):
         self._show_detail()
 
     def _flow_index(self, item):
-        return 0 if (not item["assist"] or self.assist[item["key"]]) else 1
+        if not item["assist"] or self.assist[item["key"]]:
+            return 0
+        # Third flow: the manual one on the build plate
+        return 2 if len(item["flows"]) > 2 and self.with_plate else 1
 
     def _show_detail(self):
         for child in self.detail.get_children():
@@ -441,6 +448,11 @@ class Panel(ScreenPanel):
             self.detail.pack_start(bottom, False, False, 0)
             self.detail.show_all()
             return
+        if item.get("setting") == "extruder":
+            self._extruder_controls(text, bottom)
+            self.detail.pack_start(bottom, False, False, 0)
+            self.detail.show_all()
+            return
         if item.get("setting") == "plate_thickness":
             self._plate_controls(text, bottom)
             self.detail.pack_start(bottom, False, False, 0)
@@ -457,18 +469,36 @@ class Panel(ScreenPanel):
             self.detail.show_all()
             return
         if item["assist"]:
-            switch = Gtk.Switch(active=self.assist[item["key"]],
-                                valign=Gtk.Align.CENTER, can_focus=False)
-            switch.set_margin_start(self._dp(12))
-            switch.connect("notify::active", self._assist_changed, item)
-            bottom.pack_start(switch, False, False, 0)
-            bottom.pack_start(self._styled(Gtk.Label(label=_("Assist Mode")),
-                                           "snap-assist"), False, False, 0)
+            bottom.pack_start(self._toggle(
+                _("Assist Mode"), self.assist[item["key"]],
+                self._assist_changed, item), False, False, 0)
+            if len(item["flows"]) > 2 and not self.assist[item["key"]]:
+                bottom.pack_start(self._toggle(
+                    _("With Build Plate"), self.with_plate,
+                    self._plate_switched), False, False, 0)
         start = self._bar_button(self._button(_("Start"), "primary"), "end")
         start.connect("clicked", self._start)
         bottom.pack_end(start, False, False, 0)
         self.detail.pack_start(bottom, False, False, 0)
         self.detail.show_all()
+
+    # A switch with its label; a tap anywhere on both toggles it, the bare
+    # switch is too small a target on the touch screen
+    def _toggle(self, label, active, callback, *args):
+        switch = Gtk.Switch(active=active, valign=Gtk.Align.CENTER,
+                            can_focus=False)
+        switch.connect("notify::active", callback, *args)
+        box = Gtk.Box(spacing=0)
+        box.pack_start(switch, False, False, 0)
+        box.pack_start(self._styled(Gtk.Label(label=label), "snap-assist"),
+                       False, False, 0)
+        box.set_margin_start(self._dp(12))
+        box.set_margin_end(self._dp(12))
+        events = Gtk.EventBox(above_child=True)
+        events.add(box)
+        events.connect("button-release-event",
+                       lambda w, e: switch.set_active(not switch.get_active()))
+        return events
 
     # Build plate thickness: a setting, no workflow
     def _plate_controls(self, text, bottom):
@@ -502,10 +532,69 @@ class Panel(ScreenPanel):
         self._gcode("SNAPMAKER_SET_PLATE_THICKNESS THICKNESS=%.2f"
                     % (self.plate_value,))
 
+    # Extruder calibration: nozzle choice, values, back to printer.cfg
+    def _extruder_controls(self, text, bottom):
+        nozzles = Gtk.ComboBoxText(valign=Gtk.Align.CENTER)
+        for name in ('extruder', 'extruder1'):
+            nozzles.append(name, F.pid_heater_name(name))
+        nozzles.set_active_id(self.extruder)
+        nozzles.connect("changed", self._extruder_changed)
+        chooser.attach(self._screen, nozzles, _("Extruder Calibration"))
+        bottom.pack_start(self._bar_button(nozzles, "start"), False, False, 0)
+        reset = self._button(_("Restore Default"), "secondary")
+        reset.connect("clicked", self._extruder_reset)
+        reset.set_sensitive(False)
+        bottom.pack_start(reset, False, False, 0)
+        start = self._bar_button(self._button(_("Start"), "primary"), "end")
+        start.connect("clicked", self._start)
+        bottom.pack_end(start, False, False, 0)
+        self.extruder_widgets = (text, reset, text.get_label())
+        self._rotation_query(self._extruder_show_values)
+
+    def _extruder_changed(self, combo):
+        self.extruder = combo.get_active_id()
+        self._rotation_query(self._extruder_show_values)
+
+    def _rotation_query(self, callback):
+        def got(result, method, params, *args):
+            try:
+                rd = result["result"]["status"]["snapmaker_j1"][
+                    "rotation_distance"]
+            except (KeyError, TypeError):
+                return
+            callback(rd)
+
+        self._screen._ws.api.query_objects(
+            {"snapmaker_j1": ["rotation_distance"]}, got)
+
+    def _rotation_lines(self, rd):
+        lines = []
+        for name in ('extruder', 'extruder1'):
+            if name in rd["values"]:
+                lines.append("%s  %.4f  (%s)" % (
+                    F.pid_heater_name(name), rd["values"][name],
+                    _("calibrated") if name in rd["stored"]
+                    else _("default")))
+        return lines
+
+    def _extruder_show_values(self, rd):
+        if self.flow is not None or self.menu_items[self.selected].get(
+                "setting") != "extruder":
+            return
+        text, reset, intro = self.extruder_widgets
+        text.set_label(intro + "\n\n" + _("rotation_distance:") + "\n"
+                       + "\n".join(self._rotation_lines(rd)))
+        reset.set_sensitive(self.extruder in rd["stored"])
+
+    def _extruder_reset(self, widget):
+        widget.set_sensitive(False)
+        self._gcode("SNAPMAKER_EXTRUDER_RESET EXTRUDER=%s" % (self.extruder,),
+                    lambda: self._rotation_query(self._extruder_show_values))
+
     # PID autotune: heater choice, stored values, back to the defaults
     def _pid_controls(self, text, bottom):
         heaters = Gtk.ComboBoxText(valign=Gtk.Align.CENTER)
-        for heater, temp in F.PID_HEATERS:
+        for heater in [h for h, t in F.PID_HEATERS] + list(F.PID_GROUPS):
             heaters.append(heater, F.pid_heater_name(heater))
         heaters.set_active_id(self.pid_heater)
         heaters.connect("changed", self._pid_heater_changed)
@@ -525,7 +614,13 @@ class Panel(ScreenPanel):
         self.pid_heater = combo.get_active_id()
         self._pid_query(self._pid_show_values)
 
-    def _pid_query(self, callback):
+    def _pid_targets(self):
+        # The heaters of the choice: one, or a group tuned one by one
+        return F.PID_GROUPS.get(self.pid_heater, (self.pid_heater,))
+
+    def _pid_query(self, callback, heater=None):
+        heater = heater or self._pid_targets()[0]
+
         def got(result, method, params, *args):
             try:
                 status = result["result"]["status"]
@@ -536,7 +631,7 @@ class Panel(ScreenPanel):
 
         self._screen._ws.api.query_objects(
             {"snapmaker_j1": ["pid"],
-             self.pid_heater: ["temperature", "target"]}, got)
+             heater: ["temperature", "target"]}, got)
 
     @staticmethod
     def _pid_values(gains):
@@ -558,11 +653,13 @@ class Panel(ScreenPanel):
                          % ((F.pid_heater_name(heater),) + tuple(gains)
                             + (origin,)))
         text.set_label(intro + "\n\n" + "\n".join(lines))
-        reset.set_sensitive(self.pid_heater in pid["stored"])
+        reset.set_sensitive(any(h in pid["stored"]
+                                for h in self._pid_targets()))
 
     def _pid_reset(self, widget):
         widget.set_sensitive(False)
-        self._gcode("SNAPMAKER_PID_RESET HEATER=%s" % (self.pid_heater,),
+        self._gcode("\n".join("SNAPMAKER_PID_RESET HEATER=%s" % (h,)
+                               for h in self._pid_targets()),
                     lambda: self._pid_query(self._pid_show_values))
 
     def _pid_poll(self):
@@ -583,7 +680,7 @@ class Panel(ScreenPanel):
             progress.set_fraction(pid["progress"])
             progress.set_text("%d%%" % (pid["progress"] * 100))
 
-        self._pid_query(show)
+        self._pid_query(show, step["heater"])
         return True
 
     def _pid_done(self):
@@ -601,13 +698,26 @@ class Panel(ScreenPanel):
             self.step_widgets["pid_progress"].set_fraction(1.)
             self.step_widgets["pid_progress"].set_text("100%")
             self._set_ready(True)
+            # A group goes on with its next heater by itself
+            following = self.flow[self.index + 1]
+            if following["kind"] == F.PID:
+                GLib.timeout_add_seconds(
+                    5, lambda: self.flow is not None
+                    and self.flow[self.index] is step and self._next(None)
+                    and False)
 
-        self._pid_query(show)
+        self._pid_query(show, step["heater"])
 
     def _assist_changed(self, switch, param, item):
         self.assist[item["key"]] = switch.get_active()
         self._gcode("SAVE_VARIABLE VARIABLE=snap_j1_assist_%s VALUE=%s"
                     % (item["key"], switch.get_active()))
+        self._show_detail()
+
+    def _plate_switched(self, switch, param):
+        self.with_plate = switch.get_active()
+        self._gcode("SAVE_VARIABLE VARIABLE=snap_j1_bed_with_plate VALUE=%s"
+                    % (self.with_plate,))
         self._show_detail()
 
     def deactivate(self):
@@ -634,6 +744,7 @@ class Panel(ScreenPanel):
             thickness = status.get("probe", {}).get("plate_thickness")
             if thickness is not None:
                 self.plate_thickness = self.plate_value = thickness
+            self.with_plate = bool(svv.get("snap_j1_bed_with_plate", False))
             for key in self.assist:
                 self.assist[key] = bool(svv.get("snap_j1_assist_%s" % key,
                                                 True))
@@ -649,6 +760,8 @@ class Panel(ScreenPanel):
         item = self.menu_items[self.selected]
         if item.get("setting") == "pid":
             self.flow = self.flows["pid_" + self.pid_heater]
+        elif item.get("setting") == "extruder":
+            self.flow = self.flows["extruder_" + self.extruder]
         else:
             self.flow = self.flows[item["flows"][self._flow_index(item)]]
         self.index = 0
@@ -690,7 +803,10 @@ class Panel(ScreenPanel):
         self.content.show_all()
         self._update_live_status()
         if step.get("enter"):
-            self._gcode(step["enter"], self._entered)
+            enter = step["enter"]
+            if step.get("with_material"):
+                enter += " NOZZLE=%d" % (self.temps[0],)
+            self._gcode(enter, self._entered)
         else:
             self._entered()
 
@@ -776,15 +892,25 @@ class Panel(ScreenPanel):
         elif kind == F.PRINT:
             self._screen.snapmaker_calibration_print = True
             # The stock calibration prints skip the nozzle diameter check
-            self._gcode("SNAPMAKER_CAL_MATERIAL MATERIAL=%s\n"
-                        "SDCARD_PRINT_FILE FILENAME=\"%s/%s\" NOZZLE_CHECK=0"
-                        % (self.material, F.GCODE_DIR, step["file"]))
+            self._gcode("SDCARD_PRINT_FILE FILENAME=\"%s/%s\" NOZZLE_CHECK=0"
+                        " CAL_MATERIAL=%s CAL_NOZZLE=%d CAL_BED=%d"
+                        % ((F.GCODE_DIR, step["file"], self.material)
+                           + tuple(self.temps)))
         elif kind == F.RUN:
             if step.get("done_text"):
                 self.step_widgets["text"].set_label(step["done_text"])
             self._set_ready(True)
         elif kind == F.PID:
             self._pid_done()
+        elif step.get("check_from") is not None:
+            # Result of the extruder calibration
+            def show(rd):
+                if self.flow is not None and self.flow[self.index] is step:
+                    self.step_widgets["text"].set_label(
+                        step["text"] + "\n\n" + _("rotation_distance:")
+                        + "\n" + "\n".join(self._rotation_lines(rd)))
+            self._rotation_query(show)
+            self._set_ready(True)
         elif kind not in (F.HEAT, F.CHECK, F.CHOICE):
             self._set_ready(True)
 
@@ -814,6 +940,9 @@ class Panel(ScreenPanel):
                       "SNAPMAKER_CAL_NOZZLE_OFFSET"
                       " X_ADJUST=%.3f Y_ADJUST=%.3f\n"
                       "SNAPMAKER_CAL_FINISH SAVE=1" % tuple(self.offset))
+        elif step["kind"] == F.FEED:
+            script = ("SNAPMAKER_EXTRUDER_CALIBRATE EXTRUDER=%s"
+                      " REMAINING=%.1f" % (step["heater"], self.feed))
         elif step["kind"] == F.PRINT:
             self._screen.snapmaker_calibration_print = False
         if step.get("last"):
@@ -950,7 +1079,33 @@ class Panel(ScreenPanel):
                                                       self._pid_poll)
 
     def _build_info(self, step, box):
-        pass
+        if step.get("choose_material"):
+            self._material_row(box)
+        if step.get("check_from") is not None:
+            again = self._button(_("Check Again"), "secondary")
+            again.connect("clicked", self._check_again, step["check_from"])
+            self.step_widgets["extra_buttons"] = [again]
+
+    def _check_again(self, widget, index):
+        self.index = index
+        self._show_step()
+
+    def _build_feed(self, step, box):
+        self.feed = FEED_START
+        row = Gtk.Box(spacing=self._dp(12))
+        value = self._styled(Gtk.Label(width_chars=8), "snap-value")
+        for i, delta in enumerate(FEED_STEPS):
+            button = self._button("%+g" % delta, "secondary", small=True)
+            button.connect("clicked", self._change_feed, delta, value)
+            row.pack_start(button, False, False, 0)
+            if i == len(FEED_STEPS) // 2 - 1:
+                row.pack_start(value, False, False, 0)
+        value.set_label("%.1f mm" % (self.feed,))
+        box.pack_start(row, False, False, 0)
+
+    def _change_feed(self, widget, delta, label):
+        self.feed = round(min(max(self.feed + delta, 0.), FEED_MAX), 1)
+        label.set_label("%.1f mm" % (self.feed,))
 
     def _build_run(self, step, box):
         pass
@@ -964,10 +1119,11 @@ class Panel(ScreenPanel):
     def _build_heat(self, step, box):
         grid = Gtk.Grid(column_spacing=self._dp(16),
                         row_spacing=self._dp(6))
-        for row, (name, label) in enumerate([
-                ("extruder", _("Left nozzle")),
-                ("extruder1", _("Right nozzle")),
-                ("heater_bed", _("Heated bed"))]):
+        labels = {"extruder": _("Left nozzle"),
+                  "extruder1": _("Right nozzle"),
+                  "heater_bed": _("Heated bed")}
+        for row, name in enumerate(step.get("heaters", HEAT_HEATERS)):
+            label = labels[name]
             grid.attach(Gtk.Label(label=label, xalign=0), 0, row, 1, 1)
             value = self._styled(Gtk.Label(label="-", xalign=0), "snap-value")
             self.step_widgets["temp_" + name] = value
@@ -1026,6 +1182,9 @@ class Panel(ScreenPanel):
         self.step_widgets["extra_buttons"] = [load]
         # The test prints are sliced for PLA; another material raises the
         # temperatures (SNAPMAKER_CAL_MATERIAL)
+        self._material_row(box, bed=True)
+
+    def _material_row(self, box, bed=False):
         # One row, so the page keeps its button bar on the screen
         row = Gtk.Box(spacing=self._dp(16))
         row.pack_start(Gtk.Label(label=_("Material")), False, False, 0)
@@ -1038,10 +1197,41 @@ class Panel(ScreenPanel):
             radio.connect("toggled", self._choose_material, name)
             row.pack_start(radio, False, False, 0)
         box.pack_start(row, False, False, 0)
+        # The temperatures of the material, changeable by hand
+        self.temp_labels = []
+        grid = Gtk.Grid(column_spacing=self._dp(12), row_spacing=self._dp(8))
+        fields = [(_("Nozzle"), F.NOZZLE_RANGE)]
+        if bed:
+            fields.append((_("Bed"), F.BED_RANGE))
+        for i, (title, limits) in enumerate(fields):
+            label = Gtk.Label(label=title, xalign=0)
+            grid.attach(label, 0, i, 1, 1)
+            value = self._styled(Gtk.Label(width_chars=7), "snap-value")
+            for col, delta in enumerate((-5, -1, None, 1, 5)):
+                if delta is None:
+                    grid.attach(value, col + 1, i, 1, 1)
+                    continue
+                button = self._button("%+d" % delta, "secondary", small=True)
+                button.connect("clicked", self._change_temp, i, delta,
+                               limits)
+                grid.attach(button, col + 1, i, 1, 1)
+            self.temp_labels.append(value)
+        box.pack_start(grid, False, False, 0)
+        self._show_temps()
 
     def _choose_material(self, widget, name):
         if widget.get_active():
             self.material = name
+            self.temps = list(F.MATERIAL_TEMPS[name])
+            self._show_temps()
+
+    def _change_temp(self, widget, i, delta, limits):
+        self.temps[i] = min(max(self.temps[i] + delta, limits[0]), limits[1])
+        self._show_temps()
+
+    def _show_temps(self):
+        for label, temp in zip(self.temp_labels, self.temps):
+            label.set_label("%d°C" % (temp,))
 
     def _build_choice(self, step, box):
         # GTK always activates one radio button of a group; an unshown
@@ -1141,7 +1331,7 @@ class Panel(ScreenPanel):
                 if bed >= 40 else "")
         if step["kind"] == F.HEAT:
             ready = True
-            for name in ("extruder", "extruder1", "heater_bed"):
+            for name in step.get("heaters", HEAT_HEATERS):
                 temp = self._stat(name, "temperature", 0.)
                 target = self._stat(name, "target", 0.)
                 self.step_widgets["temp_" + name].set_label(

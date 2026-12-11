@@ -35,9 +35,6 @@ STOCK_PANEL = "snapmaker_stock"
 # Order of the menus (KlipperScreen shows them in the order of the config
 # sections, its defaults first); entries not named here follow
 MENU_ORDER = {
-    # The print first, then preparing it, the setup and More last
-    ("__main", ""): ("print", "temperature", "extrude", "move",
-                     "snapmaker_calibration", "more"),
     # Printing, settings of the printer, tools and maintenance
     # The home page shows Print, Move and Calibration; Temperature (the
     # presets) and Extrude (any length) are here
@@ -167,8 +164,8 @@ def init(screen):
     # automatic switch to the job status (and back to the main menu when
     # the print ends) is suppressed while one of them runs
     screen.snapmaker_calibration_print = False
-    # The extrude panel was opened by a pause (closed when the print ends)
-    screen.snapmaker_pause_extrude = False
+    # A print ran (printing or paused) since Klipper was last ready
+    screen.snapmaker_print_active = False
     state_printing = screen.state_printing
     state_ready = screen.state_ready
 
@@ -183,16 +180,17 @@ def init(screen):
                 and not name.startswith(calibration.F.GCODE_DIR + "/")):
             screen.snapmaker_calibration_print = False
         if not screen.snapmaker_calibration_print:
+            screen.snapmaker_print_active = True
             state_printing()
 
     def _state_ready(wait=True):
-        # A pause that ended the print (cancelled from the paused state, eg
-        # in Mainsail): the extrude panel of the pause goes, the print page
-        # with the result shows again
-        if (screen.snapmaker_pause_extrude and screen._cur_panels
-                and screen._cur_panels[-1] == "extrude"):
-            screen._menu_go_back()
-        screen.snapmaker_pause_extrude = False
+        # A print ended (finished, cancelled, or cancelled by an error): the
+        # pages opened over the print page (temperature, the extrude page of
+        # a pause) go, the print page with the result shows again
+        if screen.snapmaker_print_active and "job_status" in screen._cur_panels:
+            while screen._cur_panels[-1] != "job_status":
+                screen._menu_go_back()
+        screen.snapmaker_print_active = False
         screen.snapmaker_case_light.klipper_ready()
         screen.snapmaker_update_notice.klipper_ready()
         screen.snapmaker_addon_reload.klipper_ready()
@@ -227,8 +225,8 @@ def init(screen):
                 # The calibration page has its own Resume (KlipperScreen
                 # would put its extrude panel over it)
                 if not screen.snapmaker_calibration_print:
+                    screen.snapmaker_print_active = True
                     state_paused()
-                    screen.snapmaker_pause_extrude = True
                 return
             screen.state_printing()
             screen.show_panel(FILAMENT_PANEL, _("Filament"))
@@ -577,14 +575,14 @@ def _patch_progress_ring(screen, panel_class):
         ctx.set_line_width(self._gtk.font_size * 0.75)
         ctx.set_line_cap(cairo.LINE_CAP_ROUND)
         ctx.translate(w / 2, h / 2)
-        ctx.set_source_rgb(*_rgb(style.TRACK))
+        ctx.set_source_rgb(*style.rgb(style.TRACK))
         ctx.arc(0, 0, r, 0, 2 * pi)
         ctx.stroke()
         if self.progress <= 0:
             return
         gradient = cairo.LinearGradient(-r, 0, r, 0)
-        gradient.add_color_stop_rgb(0, *_rgb(style.PRIMARY_START))
-        gradient.add_color_stop_rgb(1, *_rgb(style.PRIMARY_END))
+        gradient.add_color_stop_rgb(0, *style.rgb(style.PRIMARY_START))
+        gradient.add_color_stop_rgb(1, *style.rgb(style.PRIMARY_END))
         ctx.set_source(gradient)
         ctx.arc(0, 0, r, 3 / 2 * pi, 3 / 2 * pi + (self.progress * 2 * pi))
         ctx.stroke()
@@ -596,7 +594,7 @@ def _patch_progress_ring(screen, panel_class):
 def _patch_subscription():
     # The status updates also carry the pause time of the print
     # (snapmaker_j1 print_paused), in the same update as total_duration,
-    # and the saved Z offset (probe z_saved_offset)
+    # the saved Z offset (probe z_saved_offset) and the highest targets
     from ks_includes.MoonrakerApi import MoonrakerApi
     object_subscription = MoonrakerApi.object_subscription
     if getattr(object_subscription, "snapmaker_j1", False):
@@ -611,6 +609,13 @@ def _patch_subscription():
             probe = objects.setdefault("probe", [])
             if isinstance(probe, list) and "z_saved_offset" not in probe:
                 objects["probe"] = probe + ["z_saved_offset"]
+            # The highest targets of the macros (home page keypad and
+            # temperature gauges)
+            state = objects.setdefault("gcode_macro _SNAPMAKER_STATE", [])
+            if isinstance(state, list):
+                objects["gcode_macro _SNAPMAKER_STATE"] = state + [
+                    key for key in ("max_nozzle_target", "max_bed_target")
+                    if key not in state]
         return object_subscription(self, updates)
 
     _object_subscription.snapmaker_j1 = True
@@ -844,9 +849,12 @@ def _patch_move_options(panel_class):
     # graphs of KlipperScreen; the J1 menu already shows the directions of
     # the printer (the bed moves in Z, invert_z is set in
     # snapmaker_j1.conf), so the switches would only confuse
-    add_option = panel_class.add_option
-    if getattr(add_option, "snapmaker_j1", False):
+    # Own mark on the class: add_option is ScreenPanel's, which the settings
+    # patch has already marked (that mark made this patch never apply)
+    if panel_class.__dict__.get("snapmaker_j1_move"):
         return
+    panel_class.snapmaker_j1_move = True
+    add_option = panel_class.add_option
 
     def _add_option(self, boxname, opt_array, opt_name, option,
                     *args, **kwargs):
@@ -855,8 +863,20 @@ def _patch_move_options(panel_class):
         return add_option(self, boxname, opt_array, opt_name, option,
                           *args, **kwargs)
 
-    _add_option.snapmaker_j1 = True
     panel_class.add_option = _add_option
+
+    # The X, Y and Z fields are drawn as buttons by the theme: with
+    # KlipperScreen's no-margin they touched each other
+    init = panel_class.__init__
+
+    def _init(self, *args, **kwargs):
+        init(self, *args, **kwargs)
+        for p in ("pos_x", "pos_y", "pos_z"):
+            self.labels[p].get_style_context().remove_class("no-margin")
+        # Some air between "Move Distance (mm)" and its buttons
+        self.labels["move_dist"].set_margin_bottom(self._gtk.font_size // 3)
+
+    panel_class.__init__ = _init
 
 
 def _patch_temperature(panel_class):
@@ -899,8 +919,7 @@ def _patch_temperature(panel_class):
             off = self._gtk.Button("cool-down", _("Heaters Off"), "color4",
                                    self.bts, Gtk.PositionType.LEFT, 1)
             off.get_style_context().add_class("snap-switch-off")
-            off.connect("clicked", lambda w: self._screen._ws.api
-                        .gcode_script("TURN_OFF_HEATERS"))
+            off.connect("clicked", _all_off, self)
             right.attach(off, 0, 0, 2, 1)
         if self._screen.vertical_mode:
             return right
@@ -922,6 +941,7 @@ def _patch_temperature(panel_class):
         power = self._gtk.Button(None, _("ON"), "color1", lines=1)
         power.get_style_context().add_class("snap-heater-power")
         power.set_size_request(self._gtk.font_size * 4, -1)
+        power.set_no_show_all(True)
         power.connect("clicked", _power, self, device)
         grid = self.labels["devices"]
         grid.attach(power, 2, grid.child_get_property(
@@ -931,12 +951,26 @@ def _patch_temperature(panel_class):
         grid.show_all()
         return added
 
+    def _printing(self):
+        return self._printer.state in ("printing", "paused")
+
+    def _all_off(widget, self):
+        # During a print (the page opens from the print page) only after a
+        # question: the bed goes cold and the print comes loose
+        if _printing(self):
+            self._screen._confirm_send_action(
+                widget, _("Switch all heaters off? The print will fail."),
+                "printer.gcode.script", {"script": "TURN_OFF_HEATERS"})
+        else:
+            self._screen._ws.api.gcode_script("TURN_OFF_HEATERS")
+
     def _power(widget, self, device):
         if (self._printer.get_stat(device, "target") or 0) > 0:
             target = 0
         else:
-            target = service.settings.get(service.TARGETS, {}).get(
-                device, defaults[device])
+            target = min(service.settings.get(service.TARGETS, {}).get(
+                device, defaults[device]),
+                service.max_target(self._printer, device))
         self._screen._ws.api.gcode_script(
             "SET_HEATER_TEMPERATURE HEATER=%s TARGET=%d" % (device, target))
 
@@ -945,6 +979,13 @@ def _patch_temperature(panel_class):
         on = (self._printer.get_stat(device, "target") or 0) > 0
         widgets = self.devices[device]
         widgets["power"].set_label(_("OFF") if on else _("ON"))
+        # No one-tap OFF during a print; the temperature ends the block then
+        printing = _printing(self)
+        widgets["power"].set_visible(not printing)
+        temp = widgets["temp"].get_style_context()
+        temp.remove_class("snap-heater-power" if not printing
+                          else "snap-heater-mid")
+        temp.add_class("snap-heater-power" if printing else "snap-heater-mid")
         for key in ("name_button", "temp", "power"):
             context = widgets[key].get_style_context()
             if on:
@@ -1168,6 +1209,3 @@ def _labels(widget):
             yield from _labels(child)
 
 
-def _rgb(color):
-    color = color.lstrip("#")
-    return tuple(int(color[i:i + 2], 16) / 255. for i in (0, 2, 4))

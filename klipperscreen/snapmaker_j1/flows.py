@@ -22,10 +22,14 @@ CHOICE = 'choice'      # choose one of the test print areas
 OFFSET = 'offset'      # enter the right nozzle offset from a test print
 SUCCESS = 'success'    # final page
 PID = 'pid'            # PID autotune of a heater
+FEED = 'feed'          # enter the filament left of the extruder calibration
 
 # Heaters of the PID autotune and their temperatures: the stock firmware
 # tunes the nozzles at 235C (it does not tune the bed)
 PID_HEATERS = [('extruder', 235), ('extruder1', 235), ('heater_bed', 60)]
+# Choices of the PID page that tune several heaters one after another
+PID_GROUPS = {'nozzles': ('extruder', 'extruder1'),
+              'all': ('extruder', 'extruder1', 'heater_bed')}
 
 # Frequencies of the four areas of the vibration test print, in the
 # order of the selection buttons
@@ -39,6 +43,11 @@ XY_TEST_FILE = 'snapmaker_xy_offset_test.gcode'
 # Materials of the test prints (SNAPMAKER_CAL_MATERIAL); the files are
 # sliced for the first one
 MATERIALS = ['PLA', 'PETG', 'ABS']
+# Their nozzle (printing) and bed temperatures, the start values of the
+# temperature fields; PLA as the test prints are sliced
+MATERIAL_TEMPS = {'PLA': (210, 60), 'PETG': (240, 75), 'ABS': (250, 90)}
+NOZZLE_RANGE = (170, 300)
+BED_RANGE = (0, 110)
 
 def _step(kind, title, text, image=None, **kw):
     s = {'kind': kind, 'title': title, 'text': text, 'image': image}
@@ -47,7 +56,8 @@ def _step(kind, title, text, image=None, **kw):
 
 def pid_heater_name(heater):
     return {'extruder': _("Left Nozzle"), 'extruder1': _("Right Nozzle"),
-            'heater_bed': _("Heated Bed")}[heater]
+            'heater_bed': _("Heated Bed"), 'nozzles': _("Both Nozzles"),
+            'all': _("All Heaters")}[heater]
 
 def build():
     """Return (menu, flows). Built at runtime so texts are translated."""
@@ -100,10 +110,9 @@ def build():
     def load(image):
         return _step(
             LOAD, _("Load Filament"),
-            _("Tap Go to Load to load two filaments of the same material"
-              " and clearly different colors (for example orange and"
-              " white), and choose their material.\n\nIf the filaments"
-              " are already loaded, tap Next."), image)
+            _("Load two filaments of the same material in clearly"
+              " different colors (Go to Load), or tap Next if they are"
+              " loaded. Choose their material or temperatures."), image)
 
     flows = {
         'bed_assist': [
@@ -150,6 +159,49 @@ def build():
                     " the calibration card has the same resistance at this"
                     " point."),
                   leave="SNAPMAKER_CAL_END SAVE=1"),
+            success],
+        # With the build plate on and the bed hot, for beds that warp when
+        # hot; the rear point is the reference, nothing is stored
+        'bed_plate': [
+            _step(CHECK, _("Prepare Bed Leveling on the Plate"),
+                  _("1. Put the build plate on the heated bed and make sure"
+                    " it is clean.\n"
+                    "2. Keep the wire brush at hand to clean the left nozzle.\n\n"
+                    "The bed heats to 60°C. To level at your printing"
+                    " temperature, set the bed to it before you start."),
+                  'gif_j1_calibration_fine_leveling',
+                  enter="SNAPMAKER_CAL_BEGIN"),
+            dict(heat, title=_("Heat Left Nozzle and Bed"),
+                 text=_("The left nozzle and the bed are heating up for"
+                        " cleaning and leveling..."),
+                 ready_text=_("The left nozzle and the bed are hot. Tap"
+                              " Next to continue."),
+                 heaters=('extruder', 'heater_bed'),
+                 enter="SNAPMAKER_CAL_PLATE_HEAT"),
+            dict(clean, title=_("Clean Left Nozzle"),
+                 text=_("Clean the outer surface of the left nozzle with the"
+                        " wire brush until no residue is left, then tap"
+                        " Next."),
+                 leave="SNAPMAKER_CAL_MOVE POINT=1 TOOL=0 Z=5"),
+            _step(INFO, _("Calibrate Rear Point"),
+                  _("Place the calibration card or a sheet of paper between"
+                    " the left nozzle and the build plate and tap Next. Then"
+                    " lower the nozzle until you feel slight resistance when"
+                    " pulling the card.")),
+            _step(JOG, _("Calibrate Rear Point"),
+                  _("Adjust the height until the card has slight"
+                    " resistance."),
+                  leave="SNAPMAKER_CAL_MOVE POINT=2 TOOL=0 KEEP_Z=1"),
+            _step(INFO, _("Calibrate Left Point"),
+                  _("Turn the front left wheel under the heated bed until the"
+                    " card has the same resistance at this point."),
+                  'pic_leveling_bed_calibration_auxiliary_left_point_content',
+                  leave="SNAPMAKER_CAL_MOVE POINT=3 TOOL=0 KEEP_Z=1"),
+            _step(INFO, _("Calibrate Right Point"),
+                  _("Turn the front right wheel under the heated bed until"
+                    " the card has the same resistance at this point."),
+                  'pic_leveling_bed_calibration_auxiliary_right_point_content',
+                  leave="SNAPMAKER_CAL_END SAVE=0"),
             success],
         'z_assist': [
             dict(remove_glass), loosen_screws, heat, clean,
@@ -265,6 +317,27 @@ def build():
                   'pic_j1_calibration_vibration_model', axis='X'),
             success],
     }
+    temps = dict(PID_HEATERS)
+    tune = {heater: _step(
+        PID, _("PID Auto Tune - %s") % pid_heater_name(heater),
+        _("The heater is being tuned..."),
+        'gif_calibration_j1_z_offset_heat_noaales_and_bed',
+        enter="PID_CALIBRATE HEATER=%s TARGET=%d" % (heater, temp),
+        heater=heater) for heater, temp in PID_HEATERS}
+    for group, heaters in PID_GROUPS.items():
+        flows['pid_' + group] = [
+            _step(INFO, _("PID Auto Tune - %s") % pid_heater_name(group),
+                  _("%s are tuned one after another (nozzles %d°C, bed"
+                    " %d°C), about 5 to 15 minutes each.\n\nKeep the"
+                    " printer closed and the part fans off, and do not"
+                    " touch the heaters. The nozzles first move off their"
+                    " parking wipers.")
+                  % (", ".join(pid_heater_name(h) for h in heaters[:-1])
+                     + _(" and ") + pid_heater_name(heaters[-1]),
+                     temps['extruder'], temps['heater_bed']),
+                  'gif_calibration_j1_z_offset_heat_noaales_and_bed')]
+        flows['pid_' + group] += [dict(tune[h]) for h in heaters]
+        flows['pid_' + group].append(success)
     for heater, temp in PID_HEATERS:
         flows['pid_' + heater] = [
             _step(INFO, _("PID Auto Tune - %s") % pid_heater_name(heater),
@@ -276,23 +349,69 @@ def build():
                   + (_(" The nozzles first move off their parking wipers.")
                      if heater != 'heater_bed' else ""),
                   'gif_calibration_j1_z_offset_heat_noaales_and_bed'),
-            _step(PID, _("PID Auto Tune - %s") % pid_heater_name(heater),
-                  _("The heater is being tuned..."),
+            tune[heater],
+            success]
+    for tool, heater in enumerate(('extruder', 'extruder1')):
+        mark = _step(
+            INFO, _("Mark the Filament - %s") % pid_heater_name(heater),
+            _("Mark the filament 120 mm above the point where it enters the"
+              " toolhead, as exactly as you can, then tap Next. The printer"
+              " then feeds 100 mm slowly (about one minute)."),
+            'pic_calibration_j1_z_offset_load_filament')
+        flows['extruder_' + heater] = [
+            _step(INFO, _("Extruder Calibration - %s")
+                  % pid_heater_name(heater),
+                  _("The nozzle heats up, you mark the filament 120 mm above"
+                    " the toolhead and the printer feeds 100 mm. What is"
+                    " left of the 120 mm corrects the feed.\n\n"
+                    "You need loaded filament, a ruler and a marker."
+                    " Choose its material or temperature."),
+                  'gif_j1_calibration_extruder', choose_material=True),
+            _step(HEAT, _("Heat Nozzle"),
+                  _("The nozzle is heating up..."),
                   'gif_calibration_j1_z_offset_heat_noaales_and_bed',
-                  enter="PID_CALIBRATE HEATER=%s TARGET=%d" % (heater, temp),
+                  heaters=(heater,),
+                  ready_text=_("The nozzle is hot. Make sure filament is"
+                               " loaded, then tap Next."),
+                  enter="SNAPMAKER_CAL_EXTRUDER_HEAT TOOL=%d" % tool,
+                  with_material=True),
+            mark,
+            _step(RUN, _("Feed Filament"),
+                  _("Feeding 100 mm..."),
+                  'pic_calibration_j1_z_offset_load_filament',
+                  enter="SNAPMAKER_CAL_EXTRUDE TOOL=%d" % tool,
+                  done_text=_("100 mm fed. Tap Next.")),
+            _step(FEED, _("Measure the Rest"),
+                  _("Measure how far the mark is still above the toolhead"
+                    " and enter it. 20 mm means the extruder feeds"
+                    " exactly."),
                   heater=heater),
+            _step(INFO, _("Calibrated"),
+                  _("The new value is applied and stored. Tap Check Again"
+                    " to feed once more and measure: about 20 mm should be"
+                    " left."),
+                  heater=heater, check_from=2,
+                  leave="SNAPMAKER_CAL_END SAVE=0"),
             success]
     menu = [
         {'key': 'bed', 'title': _("Heated Bed Leveling"), 'assist': True,
-         'flows': ('bed_assist', 'bed_manual'),
+         # Manual: on the bare bed, or on the build plate with the bed hot
+         'flows': ('bed_assist', 'bed_manual', 'bed_plate'),
          'images': ('gif_calibration_j1_heated_bed_leveing_auxiliary_content',
-                    'ic_j1_calibration'),
+                    'gif_j1_calibration_manual_leveling',
+                    'gif_j1_calibration_fine_leveling'),
          'texts': (_("The left extruder touches the heated bed at three"
                      " points in sequence. To level the bed, adjust the"
                      " height at two of these points as instructed."),
                    _("The left extruder is moved to three points of the"
                      " heated bed in sequence. Level the bed with the"
-                     " calibration card as instructed."))},
+                     " calibration card as instructed."),
+                   _("With the build plate on and the bed hot, for beds"
+                     " that warp when heated: the left extruder is moved to"
+                     " three points of the plate in sequence. Level the"
+                     " bed with the calibration card or paper as"
+                     " instructed. Run it after the leveling on the bare"
+                     " bed; nothing is stored."))},
         {'key': 'z', 'title': _("Z Offset Calibration"), 'assist': True,
          'flows': ('z_assist', 'z_manual'),
          'images': ('gif_calibration_j1_z_offset_calibration_content',
@@ -334,6 +453,13 @@ def build():
          'texts': (_("Tunes the temperature control of a heater, the"
                      " nozzles at 235°C, the bed at 60°C. New values apply"
                      " at once."),)},
+        {'key': 'extruder', 'title': _("Extruder Calibration"),
+         'assist': False, 'setting': 'extruder', 'flows': (),
+         'images': ('gif_j1_calibration_extruder',),
+         'texts': (_("Calibrates how much filament a nozzle feeds: you mark"
+                     " the filament, the printer feeds 100 mm and you"
+                     " enter what is left. The new value applies at"
+                     " once."),)},
         {'key': 'plate', 'title': _("Build Plate"), 'assist': False,
          'setting': 'plate_thickness', 'flows': (),
          'images': ('gif_calibration_j1_xy_offset_restore_machine',),

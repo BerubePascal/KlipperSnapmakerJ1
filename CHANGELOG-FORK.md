@@ -4,6 +4,41 @@ Changes made in this fork (BerubePascal/KlipperSnapmakerJ1) on top of the
 original repo (Nimrasol/KlipperSnapmakerJ1). The original's own history is in
 `CHANGELOG.md`, which this fork leaves untouched. Newest entries first.
 
+## 2026-12-10 — branch `update-upstream-v1.9.0`
+
+- **Updated to the original's release v1.9.0** (2026-12-09). It brings
+  v1.7.1 to v1.9.0. Main points:
+  - Extruder Calibration in the calibration menu.
+  - **Heated Bed Leveling with the build plate on** (Assist Mode off,
+    switch "With Build Plate"), so the glass no longer has to come off
+    to level.
+  - PID tuning of several heaters at once, and temperatures by hand for
+    the test prints.
+  - **Wi-Fi power saving switched off on older installs too**, after the
+    next restart of the printer. It made the web interface lose its
+    connection.
+  - **Prints centered on the bed:** the bed center offset of the XY
+    calibration now shifts the whole X/Y frame (usually 1–2 mm).
+  - Files of a USB stick show in Print. Updates and calibrations are
+    written to the eMMC at once. The J1 files survive a hard recovery.
+- **Dropped the fork's own scrolling of the calibration list**: the
+  original now scrolls it too (the list is dragged). One fewer local
+  change in `calibration.py`.
+- Checked against the bed mesh screen and the `printer.cfg` macros
+  (`printer-cfg-overrides.cfg`):
+  - `_SNAPMAKER_PRINT_DONE`, `CANCEL_PRINT`, `SNAPMAKER_NOZZLE_PARK`,
+    `_SNAPMAKER_FILAMENT_MOVE` and `SNAPMAKER_CAL_BEGIN` are unchanged.
+  - `carriage_endstops` still exists and follows the frame shift.
+  - The new build plate leveling starts with `SNAPMAKER_CAL_BEGIN`, so
+    the override still clears the bed mesh first.
+  - The frame shift moves the saved mesh by the same 1–2 mm, which is
+    negligible for a mesh.
+- On Windows, 11 of upstream's tests fail the same way on the untouched
+  v1.9.0 (Linux-only `os.sync` and paths). They're meant for Linux.
+- Files: merge of the original (many files),
+  `klipperscreen/snapmaker_j1/calibration.py` (conflict: the original's
+  scrolling kept), `CHANGELOG-FORK.md`.
+
 ## 2026-11-23 — branch `bed-mesh-keep-awake`
 
 - **The screen and the case light stay on while measuring the bed mesh.**

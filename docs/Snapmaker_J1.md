@@ -122,7 +122,7 @@ header, never its own.
 | Nozzle contact switches | ^!PA7 (T0), ^!PE8 (T1) | low when touching |
 | Contact switch power | PD14 | |
 | Filament motion sensors | PA4 (T0), PA0 (T1) | analog |
-| Nozzle identification | PA5 (T0), PA6 (T1) | analog |
+| Nozzle identification | PA5 (T0), PA6 (T1) | analog, resistor in the hotend, see below |
 | Board revision | PB1 | analog divider |
 | Mains failure input | PC12 (rev 1), PD15 (rev 2) | high = failure, pullup |
 | Power switches | PC10 motors, PC11 toolhead heaters, PA9 bed, PD4 display | all on at boot |
@@ -130,6 +130,21 @@ header, never its own.
 
 TMC mux selection (PB15, PD10, PD11): X 010, X2 001, Y 100, Z 110,
 E0 111, E1 011 (1 = high).
+
+Nozzle identification: a resistor in the hotend against a pullup to
+3.3V.  The pullup of about 4.7K is derived from the windows of the
+stock firmware (`NOZZLE_TYPES` in `snapmaker_j1.py`), not measured on
+the board; the 0.4 and 0.6mm resistors are confirmed on hotends.
+
+| Nozzle | Window | Resistor |
+|---|---|---|
+| 0.4mm brass | 0-100mV | 0 Ohm (confirmed) |
+| 0.2mm brass | 116-316mV | about 330 Ohm |
+| 0.6mm brass | 390-590mV | 820 Ohm, marked B21 (confirmed) |
+| 0.8mm brass | 698-898mV | about 1.5K |
+| 0.4mm hardened steel | 1015-1215mV | about 2.4K |
+
+Without a hotend the input reads out of range ("nozzle missing").
 
 ### Mechanics
 
@@ -180,6 +195,7 @@ E0 111, E1 011 (1 = high).
 | PID functional range of the nozzles (full power more than 10C below the target, no integration there) | `ControlPID` with the same range for the nozzles | `snapmaker_j1` |
 | `M109` waits until the target is reached (`S`, only when heating; `R` also when cooling) | `M109` with `TEMPERATURE_WAIT` instead of Klipper's wait for a settled temperature | macros |
 | PID autotune of the nozzles (stock: 235C, 8 cycles, classic Ziegler-Nichols), here also of the bed | `PID_CALIBRATE` replaced: result applied and stored at once, abortable; `SNAPMAKER_PID_RESET`; "PID Auto Tune" in the calibration menu | `snapmaker_j1`, KlipperScreen add-on |
+| Extruder calibration (`rotation_distance`) | not in the stock firmware: "Extruder Calibration" in the calibration menu, `SNAPMAKER_EXTRUDER_CALIBRATE`, `SNAPMAKER_EXTRUDER_RESET` | `snapmaker_j1`, KlipperScreen add-on |
 | Analog filament runout/jam detection | motion sensor based on the analog reading | `snapmaker_j1_filament_sensor` |
 | Pause / resume with parking, priming and wiping | `PAUSE`/`RESUME` macros, `SAVE_DUAL_CARRIAGE_STATE` | macros |
 | Paused print: part fans off, nozzles off and bed at a standby temperature after a delay, heat again (RESUME, load filament) | `SNAPMAKER_SET_PAUSE_STANDBY BED= DELAY=`, `SNAPMAKER_PAUSE_HEAT`, "Pause Standby" panel | macros, KlipperScreen add-on |
@@ -381,7 +397,7 @@ xy_probe_z:
 The module registers as the printer `probe` and uses the switch of the
 active carriage (the other carriage is parked first).  Besides the
 calibration session commands (see Calibration) it provides
-`SNAPMAKER_PROBE_XY_CENTER [TOOL=] [Z=]`,
+`SNAPMAKER_PROBE_XY_CENTER [TOOL=] [Z=]` (in a calibration session),
 `SNAPMAKER_Z_ENDSTOP_ADJUST OFFSET=` (moves the Z origin up by OFFSET,
 updating `position_endstop` and `position_max` of `[stepper_z]`) and
 `SNAPMAKER_QUERY_STALLGUARD` (thresholds, their source and the DIAG
@@ -546,9 +562,9 @@ Each release is made and tested with the versions listed in its
 
 | Component | Version | Commit | Date |
 | --- | --- | --- | --- |
-| [Klipper](https://github.com/Klipper3d/klipper) | v0.13.0-827-g29d4ec2d | `29d4ec2d` | 2026-11-10 |
+| [Klipper](https://github.com/Klipper3d/klipper) | v0.14.0-1-g7558e8c2 | `7558e8c2` | 2026-11-24 |
 | [Moonraker](https://github.com/Arksine/moonraker) | v0.11.0-4-gb559b9a | `b559b9a8` | 2026-10-21 |
-| [KlipperScreen](https://github.com/KlipperScreen/KlipperScreen) | v0.4.7-217-ga12e8dd | `a12e8dde` | 2026-11-15 |
+| [KlipperScreen](https://github.com/KlipperScreen/KlipperScreen) | v0.4.7-229-g4b31d98 | `4b31d984` | 2026-11-27 |
 | [KlipperSnapmakerJ1-os](https://github.com/Nimrasol/KlipperSnapmakerJ1-os) | Debian 12 (bookworm) armhf, Python 3.11, lk2nd and Linux 6.12 (msm8916-mainline) | | |
 
 What depends on each version, and how it was tested:
@@ -604,7 +620,21 @@ KlipperScreen installed:
    This links the host modules into `~/klipper/klippy/extras`, the
    configuration into `~/printer_data/config/snapmaker_j1` (included
    from `printer.cfg`), the KlipperScreen add-on, theme and menu, and
-   adds the Moonraker update manager entry.  Defaults of the values
+   adds the Moonraker update manager entry.  The links come from
+   `scripts/snapmaker_j1_links.sh`.  On the J1 display system the
+   `snapmaker_j1` module installs a systemd drop-in
+   (`scripts/30-j1-links.conf`) for `klipper` and `KlipperScreen` that
+   runs it before the service starts: the Klipper links at every start
+   (an update may bring a new module), the KlipperScreen add-on and
+   theme when the checkout lacks its marker in `.git/info` (a hard
+   recovery in the update manager clones a fresh one).  The script ends
+   with `sync`, so that a switch-off right after an update does not leave
+   empty files.  The module also installs the udev rule
+   `scripts/90-j1-usb.rules`, which mounts a FAT32 USB stick read only at
+   `~/printer_data/gcodes/usb`, and the NetworkManager file
+   `scripts/90-snapmaker-j1-wifi-powersave.conf`, which switches Wi-Fi
+   power saving off (it delayed packets and Mainsail lost its
+   connection; it applies from the next connect).  Defaults of the values
    calibrated per printer (`position_endstop` and `position_max` of
    `[stepper_z]` and `[dual_carriage]`, `control` and the PID values of
    both nozzles and the bed) are written to `printer.cfg` itself, so
@@ -720,18 +750,21 @@ calibration card.
 ### Calibration menu (KlipperScreen)
 
 The touch screen menu reproduces the stock "Calibration" page with its
-five entries, plus "PID Auto Tune" and a "Build Plate" entry for the
-plate thickness; the first three can be switched between the assisted (sensor) and the
-manual workflow ("Assist Mode"):
+five entries, plus "PID Auto Tune", "Extruder Calibration" and a
+"Build Plate" entry for the plate thickness; the first three can be
+switched between the assisted (sensor) and the manual workflow ("Assist
+Mode"), Heated Bed Leveling in manual mode also between the bare bed
+and the build plate ("With Build Plate"):
 
 | Entry | Assisted workflow | Manual workflow |
 | --- | --- | --- |
-| Heated Bed Leveling | remove plate, heat, clean nozzles, rear reference, live height bar while turning the front left and front right wheels, restore | checklist, calibration card at the rear point, then the front wheels at the same height |
+| Heated Bed Leveling | remove plate, heat, clean nozzles, rear reference, live height bar while turning the front left and front right wheels, restore | checklist, calibration card at the rear point, then the front wheels at the same height; With Build Plate: plate on, left nozzle 220C and bed 60C or its higher target (`SNAPMAKER_CAL_PLATE_HEAT`), clean the left nozzle, the same three points on the hot plate (Z origin shifted by the plate thickness), nothing stored |
 | Z Offset Calibration | remove plate, loosen the right extruder screws, heat, clean, live height bar while turning the right extruder thumbwheel, tighten and restore | checklist, calibration card with the left nozzle (sets the Z origin), then the right nozzle thumbwheel at the same height |
 | XY Offset Calibration | remove plate, heat, clean, automatic probing of the bed center feature, restore | test print of an X and a Y vernier scale, page explaining how to read them, entering the two values (0.1mm steps, -1.0 to +1.0) |
-| Offset Calibration Check | plate check, load filament, check print, Z and XY evaluation pages | - |
+| Offset Calibration Check | plate check, load filament (material, nozzle and bed temperature), check print, Z and XY evaluation pages | - |
 | Vibration Compensation | plate check, load filament, test print with 80/65/50/35Hz areas, choice per axis | - |
-| PID Auto Tune | choice of left nozzle, right nozzle or heated bed; the stored values (default or tuned) and "Restore Default"; info page, autotune with temperature and progress (Quit aborts it), result | - |
+| PID Auto Tune | choice of left nozzle, right nozzle, heated bed, both nozzles or all heaters (one after another, the next starts 5s after a result); the stored values (default or tuned) and "Restore Default"; info page, autotune with temperature and progress (Quit aborts it), result | - |
+| Extruder Calibration | choice of left or right nozzle; the `rotation_distance` values (default or calibrated) and "Restore Default"; start page with material and nozzle temperature, heat off the wiper, mark, feed 100mm, enter the rest (0.1/0.5/1mm steps), result with "Check Again" | - |
 | Build Plate | setting: plate thickness in 0.1mm steps (default 5.0mm, the PEI glass plate), stored at once | - |
 
 The manual XY calibration prints
@@ -947,11 +980,14 @@ when not all axes are homed, as the stock firmware does at the start of
 a print (the end G-code still homes to park the carriages; the
 calibration menu has homed the printer already).  Their temperature
 commands become `_SNAPMAKER_CAL_TEMP CMD= T= S=`: the files are sliced
-for PLA, and `SNAPMAKER_CAL_MATERIAL MATERIAL=PLA|PETG|ABS` (sent by the
-calibration page before the print) raises the nozzle temperatures by
+for PLA, and `SNAPMAKER_CAL_MATERIAL MATERIAL=PLA|PETG|ABS` (the
+calibration page passes `CAL_MATERIAL=` to `SDCARD_PRINT_FILE`; every
+other print resets it to PLA) raises the nozzle temperatures by
 0, 30 or 40 °C and sets the bed to the material's temperature (PLA
-keeps the file's values).  The manual XY test print was converted the
-same way.
+keeps the file's values).  `NOZZLE=` and `BED=` (`CAL_NOZZLE=`,
+`CAL_BED=` of `SDCARD_PRINT_FILE`) set the temperatures by hand: the
+nozzle temperatures rise by `NOZZLE` - 210 (PLA as sliced).  The manual
+XY test print was converted the same way.
 
 ### Commands
 
@@ -967,8 +1003,18 @@ TOOL=`, `SNAPMAKER_CAL_SET_ORIGIN`, `SNAPMAKER_CAL_XY`,
 nozzle prints off, positive to the right/back) and
 `SNAPMAKER_CAL_END SAVE=0|1`.  Points 0-5 are the stock calibration
 points (bed center, rear center, front left, front right, rear left,
-rear right), corrected by the bed center offset measured by the XY
-calibration.
+rear right).  The bed center offset measured by the XY calibration
+(where the left nozzle finds the calibration feature) shifts the whole X
+and Y frame: the endstops and travel ranges of both carriages and of Y
+move by it, so nominal coordinates (calibration points, slicer files,
+macros) land on the same place of every bed.  A new XY calibration
+measures in the shifted frame and adds what remains; the stored
+`snap_j1_t1_endstop` is without the shift.  The shift takes up to
+`max_center_offset` from one end of an axis (with a negative Y offset,
+Y 0 lies before the endstop).  A G-code move inside the configured range
+that only the shift put out of reach goes to the nearest reachable
+position instead of failing (a G-code move transform, like the bed
+mesh); moves outside the configured range still fail.
 
 `SNAPMAKER_CAL_DATUM` also sets the Z origin (bed reference plus plate
 thickness) unless `ORIGIN=0` is given; like the stock firmware, the bed
@@ -1010,6 +1056,20 @@ keeps the previous values.  `SNAPMAKER_PID_RESET HEATER=` uses the
 values of `printer.cfg` again.  The status of `snapmaker_j1` reports
 `pid` (the heater being tuned, its progress, the gains in use, the
 defaults and the heaters with stored values).
+
+The extruder calibration of the calibration menu moves the nozzles off
+their wipers and heats the nozzle (`SNAPMAKER_CAL_EXTRUDER_HEAT TOOL=
+NOZZLE=`, the temperature of the start page),
+feeds 100mm at 2mm/s (`SNAPMAKER_CAL_EXTRUDE TOOL=`, only the extruder
+motor, no tool change or homing) and passes the filament left of the
+120mm mark to `SNAPMAKER_EXTRUDER_CALIBRATE EXTRUDER= REMAINING=`: new
+`rotation_distance` = current × (120 − rest) / 100, refused when more
+than 10% off, applied at once and stored as
+`snap_j1_rotation_distance_<extruder>`, which overrides `printer.cfg`
+when Klipper starts.  `SNAPMAKER_EXTRUDER_RESET EXTRUDER=` uses the
+value of `printer.cfg` again.  The status of `snapmaker_j1` reports
+`rotation_distance` (values in use, defaults, extruders with stored
+values).
 
 ## G-code compatibility
 

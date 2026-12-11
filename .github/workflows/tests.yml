@@ -14,6 +14,7 @@ jobs:
           python-version: "3.x"
       - run: pip install pyserial
       - run: python -m unittest discover tests -v
+      - run: bash tests/test_recovery_links.sh
       # Every script and module at least parses (most have no unit test)
       - run: |
           python -m compileall -q scripts klippy klipperscreen tests

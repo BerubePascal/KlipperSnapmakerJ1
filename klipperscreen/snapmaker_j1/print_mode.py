@@ -15,7 +15,9 @@ import threading
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk, Pango
+from gi.repository import Gio, GLib, Gtk, Pango
+
+from .service import _white_icon
 
 _spec = importlib.util.spec_from_file_location(
     "snapmaker_j1_print_file",
@@ -26,6 +28,7 @@ _spec.loader.exec_module(pf)
 pf._t = _
 GCODES = pf.GCODES
 MODES = pf.MODES
+USB_DIR = "gcodes/usb"
 
 
 def patch_gcodes(screen, panel_class):
@@ -113,6 +116,44 @@ def patch_gcodes(screen, panel_class):
 
     _confirm_print.snapmaker_j1 = True
     panel_class.confirm_print = _confirm_print
+
+    # USB stick (scripts/90-j1-usb.rules) one tap away in the header, shown
+    # while one is mounted
+    init = panel_class.__init__
+
+    def __init__(self, *args, **kwargs):
+        init(self, *args, **kwargs)
+        usb = self._gtk.Button("sd", _("USB"), "color2", self.bts,
+                               Gtk.PositionType.LEFT, 1)
+        usb.get_style_context().add_class("buttons_slim")
+        # The orange gradient of the theme with a white symbol, apart from
+        # the sort buttons
+        usb.get_style_context().add_class("active")
+        usb.set_image(Gtk.Image.new_from_pixbuf(_white_icon(
+            self._gtk.themedir, "sd", self._gtk.img_scale * self.bts)))
+        usb.set_no_show_all(True)
+        usb.connect("clicked", _usb_clicked, self)
+        self.headerbox.add(usb)
+        # Kept: without a reference the monitor is freed and stays silent
+        self.usb_monitor = Gio.UnixMountMonitor.get()
+        self.usb_monitor.connect("mounts-changed", _usb_changed, self, usb)
+        _usb_changed(self.usb_monitor, self, usb)
+
+    panel_class.__init__ = __init__
+
+
+def _usb_changed(monitor, panel, button):
+    mounted = os.path.ismount(os.path.join(GCODES, "usb"))
+    button.set_visible(mounted)
+    if not mounted and panel.cur_directory.startswith(USB_DIR):
+        panel.change_dir()
+
+
+def _usb_clicked(widget, panel):
+    if panel.cur_directory.startswith(USB_DIR):
+        panel.change_dir()
+    else:
+        panel.change_dir(None, USB_DIR)
 
 
 def _show_mode(state, mode):

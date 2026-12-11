@@ -37,6 +37,7 @@ implemented, configuration) see [Snapmaker_J1.md](Snapmaker_J1.md).
   - [Access from outside the home network](#access-from-outside-the-home-network)
   - [Notifications on the phone](#notifications-on-the-phone)
 - [Slicer](#slicer)
+  - ["Move out of range" at the purge line](#move-out-of-range-at-the-purge-line)
 - [What is implemented](#what-is-implemented)
 
 ## First start: connect the WLAN and calibrate
@@ -88,6 +89,10 @@ the signal, the IP address and the address of the
 
 During a print the action bar also shows the emergency stop.  There is no
 shutdown button: the J1 is switched off with its power switch.
+Calibration results and saved values are written at once.  After an
+upload or a change in Mainsail (for example of a configuration file),
+wait about a minute before switching off: the file system writes such
+files within 60 seconds.
 
 The left nozzle is called **Left Nozzle** (T0, `extruder`) and the right
 one **Right Nozzle** (T1, `extruder1`).
@@ -103,9 +108,11 @@ instead.
 **Heaters** (one row each):
 - **Tile** with the name, the nozzle diameter, the current temperature
   and below it the target (→ 230°C; while the heater is on the one it
-  really heats to, also when a print or the web interface set it).  Tap it to change the target: the
-  keypad shows the current one in grey, and the first digit typed
-  replaces it (whole degrees; ✓ alone keeps it).  Beside it the
+  really heats to, also when a print or the web interface set it).
+  Tap it to change the target: the keypad shows the current one in
+  grey, and the first digit typed replaces it (whole degrees, up to
+  300°C for the nozzles and 100°C for the bed, as the stock firmware;
+  ✓ alone keeps it).  Beside it the
   material presets (PLA, ABS, PETG, FLEX) as tiles set it with one tap.  Back
   closes the keypad.
   The page keeps the target, also after a restart: 220°C for the
@@ -113,6 +120,14 @@ instead.
 - **ON / OFF** (the right end of the tile): switches the heater to its
   target or off.  A heater that is on has an orange frame around the
   tile; a new target applies at once.
+
+**Temperature gauges** (T0, T1, Bed): the arc spans the heater's range
+(0 to its highest target), its colored part is the current
+temperature, a white mark the target.  The number is white without a
+target, red while heating up, green within 5°C of the target and blue
+while cooling down to it.  **Tap the gauges** for loading and
+unloading: the service tasks move over them and Load / Unload come in
+from the right; Back moves them out again.
 
 **Filament** (T0, T1 and Both): **Load / Unload** are available (grey
 before; a tap then says what is missing) once the
@@ -128,13 +143,13 @@ the menu.
 **Controls** (the two switches that turn something off are framed in
 red at the end):
 - **Home All:** homes all axes after a confirmation.
-- **Nozzle Service:** moves both nozzles 75 mm in from their parking
+- **Service:** moves both nozzles 75 mm in from their parking
   positions, clear of the parts there and about 200 mm apart, with the
   bed at least 100 mm below them (homing first if needed).  The button
-  then reads **Park Nozzles** and parks them again.  It does not switch
-  any heater.
-- **Distribute Grease:** after lubricating the rails and lead screws,
-  moves both nozzles, the bed and the Z axis once over their travel
+  then reads **Park** and parks them again.  It does not switch any
+  heater.
+- **Grease:** distributes fresh grease: after lubricating the rails
+  and lead screws, moves both nozzles, the bed and the Z axis once over their travel
   (about a minute; down to 10 mm above the build plate).  The build
   plate has to be empty.  Tap again for another run.
 - **Light:** opens the [Light](#light) page: brightness of the case
@@ -165,6 +180,23 @@ Tapping a file shows its details: layer height, filament, nozzle
 diameter, slicer, estimated time and the duration of the last print.
 The buttons at the top choose the [print mode](#print-modes).  **Print**
 starts the file, **Delete** removes it.
+
+### Files on a USB stick
+
+A USB stick in the USB port of the display module shows as the folder
+`usb` in **Print** and in the G-code files of Mainsail.  While a stick is
+plugged in, **USB** at the top of **Print** opens it directly; a second
+tap goes back to the files on the printer.  The stick needs
+the FAT32 format (exFAT and NTFS are not read).  The printer only reads
+it: files cannot be deleted or uploaded there, and it can be pulled at
+any time when no print from it runs.  Its files show without thumbnail
+and estimated time.  The folder stays empty when no stick is plugged in.
+
+**Do not pull the stick during a print from it.**  The printer reads the
+file during the whole print, so the print stops with an error, and a
+[power loss recovery](#power-loss-recovery) needs the same stick in the
+port.  For long prints copy the file to the printer first: download it
+from the folder `usb` in Mainsail and upload it again.
 
 ### Nozzle diameter check
 
@@ -287,6 +319,7 @@ Check that the print is still on the plate before you resume.
   means the heater is on, **ON/OFF** switches it (on to the target the
   home page keeps).  Tap the name of one or more heaters (tinted when
   selected), then tap the temperature to enter one or choose a preset.
+  During a print ON/OFF is hidden (no one-tap OFF).
 - **Presets:** each one heats both nozzles and the bed:
 
   | Preset | Nozzles | Bed |
@@ -296,7 +329,8 @@ Check that the print is still on the plate before you resume.
   | PETG | 240 °C | 80 °C |
   | FLEX | 210 °C | 60 °C |
 
-- **Heaters Off:** turns all heaters off.
+- **Heaters Off:** turns all heaters off; during a print only after a
+  question (the print fails).
 
 The nozzles can be set up to 300 °C and the bed up to 100 °C, as on the
 stock firmware.  The PT100 sensors and the heater limits are those of the
@@ -349,17 +383,20 @@ writes itself.
 
 The calibration menu reproduces the "Calibration" page of the stock J1
 display: the same five calibrations with the same steps, pictures and
-animations.  It adds two entries: PID Auto Tune and Build Plate.
+animations.  It adds three entries: PID Auto Tune, Extruder Calibration
+and Build Plate.
 
 ![Calibration menu](manual/cal-menu-bed.png)
 
-- **Left:** the calibrations.  The two entries below the line are
-  optional.
+- **Left:** the calibrations.  The entries below the line are optional;
+  drag the list up to reach the last one.
 - **Right:** what the selected calibration does.
 - **Assist Mode:** switches between the assisted workflow, which measures
   with the nozzle contact sensors, and the manual workflow with the
   calibration card.  It is available for Heated Bed Leveling, Z Offset
-  Calibration and XY Offset Calibration.  The choice is kept.
+  Calibration and XY Offset Calibration.  The choice is kept.  With
+  Assist Mode off, Heated Bed Leveling also shows **With Build Plate**
+  (see below).
   Use the manual workflow with coated nozzles: the coating can keep the
   contact sensor from detecting the bed or the calibration feature.  An
   assisted calibration stops with "No nozzle contact" when a nozzle does
@@ -380,7 +417,10 @@ Run Vibration Compensation once, and again after mechanical changes.
 the Load Filament page you choose PLA, PETG or ABS; for PETG the
 nozzles print 30 °C hotter and the bed is at 75 °C, for ABS 40 °C
 hotter and 90 °C.  The standby temperature of the waiting nozzle rises
-by the same amount.  While a test print runs, **Fine Tuning** next to
+by the same amount.  Below the material, **Nozzle** and **Bed** show the
+printing temperatures (PLA 210 °C and 60 °C); change them with the
+buttons for a filament that needs other temperatures.  Choosing a
+material resets them.  While a test print runs, **Fine Tuning** next to
 Pause opens the fine tuning page (Z offset, speed, flow); Back returns to
 the calibration.
 
@@ -455,6 +495,31 @@ The jog buttons move the bed by -1, -0.1, -0.05, +0.05, +0.1 and +1 mm,
 and Z shows the current height.  The manual workflow stores the rear
 reference height (the Z origin).
 
+#### Manual workflow on the build plate (With Build Plate)
+
+Switch Assist Mode off and **With Build Plate** on.  This levels the bed
+once more on the build plate with the bed hot, for beds that warp when
+heated: the other workflows measure on the datum pads of the bare bed,
+so a bed that bends when hot can still give an uneven first layer.
+Nothing is measured or stored; you set the two front wheels by feel, as
+in the manual workflow above.  Run it after the leveling on the bare
+bed; the next leveling on the bare bed undoes it.
+
+1. Put the build plate on and clean it.
+2. The left nozzle heats to 220 °C and the bed to 60 °C, or keeps a
+   higher target: to level at your printing temperature, set the bed to
+   it before you start.
+3. The nozzles move out of their parking positions: brush the left one
+   clean.
+4. At the rear center point, place the calibration card or a sheet of
+   paper under the left nozzle and lower it until the card has slight
+   resistance.  This point is the reference; it has no wheel.
+5. At the front left point, turn the left wheel until the card has the
+   same resistance.
+6. Same at the front right point with the right wheel.
+
+The heaters switch off at the end.
+
 ### Z Offset Calibration
 
 Sets the right nozzle to the same height as the left one.  The right
@@ -492,7 +557,11 @@ adjustment is mechanical, so nothing needs to be stored.
 ### XY Offset Calibration
 
 Measures how far the right nozzle is offset from the left one in X and Y,
-so that both print at the same place.
+so that both print at the same place.  It also measures where the left
+nozzle finds the bed center and shifts the print area by it, so prints
+are centered on the bed.  After the first XY calibration on a printer,
+run the bed leveling and the Z offset calibration again: they touch the
+bed at points that are then measured exactly.
 
 <table>
 <tr><td><img src="manual/cal-menu-xy.png" width="420"><br>Assist mode on: automatic measurement</td>
@@ -576,16 +645,19 @@ The chosen frequencies apply at once and are kept.
 
 ### PID Auto Tune
 
-Tunes the temperature control of one heater.  The nozzles are tuned at
+Tunes the temperature control of one heater, or of several one after
+another.  The nozzles are tuned at
 235 °C, as on the stock firmware, and the bed at 60 °C.
 
 ![PID auto tune](manual/cal-menu-pid.png)
 
 - **The page** lists the PID values (Kp / Ki / Kd) of all three heaters,
   each marked "default" or "tuned".
-- **The selector** at the bottom chooses Left Nozzle, Right Nozzle or
-  Heated Bed.
-- **Restore Default** returns the selected heater to the values of the
+- **The selector** at the bottom chooses Left Nozzle, Right Nozzle,
+  Heated Bed, **Both Nozzles** or **All Heaters**.  Both Nozzles and All
+  Heaters tune the heaters one after another with one start: when one
+  has finished, the next starts by itself after a few seconds.
+- **Restore Default** returns the selected heaters to the values of the
   configuration.
 
 <table>
@@ -593,9 +665,42 @@ Tunes the temperature control of one heater.  The nozzles are tuned at
 <td><img src="manual/pid-2-result.png" width="420"><br>2. While it runs, the page shows the temperature and the progress. At the end it shows the new values.</td></tr>
 </table>
 
-An auto tune takes about 5 to 15 minutes.  **Quit** aborts it and keeps
-the old values.  The new values apply at once and are stored; Save Config
+An auto tune takes about 5 to 15 minutes per heater.  **Quit** aborts
+it and keeps the old values of that heater; heaters already tuned keep
+their new values.  The new values apply at once and are stored; Save Config
 is not needed.
+
+### Extruder Calibration
+
+Calibrates how much filament a nozzle feeds (`rotation_distance` of its
+extruder).  The extruders differ by a few percent from the default
+(23.091); a slicer's flow setting is per filament, not per extruder.
+
+- **The page** lists the value of both extruders, each marked "default"
+  or "calibrated".
+- **The selector** chooses Left Nozzle or Right Nozzle.
+- **Restore Default** returns the selected extruder to the value of the
+  configuration.
+
+1. **Start page:** choose the material of the loaded filament (PLA
+   210 °C, PETG 240 °C, ABS 250 °C), or set the nozzle temperature
+   with the buttons.
+2. **Heat Nozzle:** the nozzles move off their parking wipers and the
+   nozzle heats to that temperature.  Filament must be loaded.
+3. **Mark the Filament:** mark the filament 120 mm above the point where
+   it enters the toolhead, as exactly as you can.
+4. **Feed Filament:** the printer feeds 100 mm slowly (about one minute)
+   into free air, off the wiper.
+5. **Measure the Rest:** measure how far the mark is still above the
+   toolhead and enter it (steps of 0.1, 0.5 and 1 mm).  20 mm means the
+   extruder feeds exactly.  New value = old value × (120 − rest) / 100.  A result more
+   than 10 % off is refused (wrong mark or slipping filament).
+6. **Calibrated:** the new value applies at once and is stored.  **Check
+   Again** feeds once more: about 20 mm should be left.  Next switches
+   the nozzle off.
+
+The stored value is used instead of `rotation_distance` in
+`printer.cfg`.
 
 ### Build Plate
 
@@ -738,6 +843,26 @@ in the Update menu.  **Release candidates** at the end of the Update menu
 also offers test versions before a release (`vX.Y.Z-rc.N`), for users who
 help testing; switched off, only releases are offered and a test version
 already installed stays until the next release.
+
+If an entry shows **Invalid**, open `moonraker.log` under **Machine → Logs**.
+If it reports a failed `git fetch`, check the printer's Internet connection
+and refresh the Update Manager. A successful refresh can clear the warning.
+
+If J1 buttons or icons are missing after a hard recovery, or Klipper
+reports an unknown `snapmaker_j1_probe` section, the upstream checkout
+may have lost its J1 files. With the printer idle and cool, log in over
+SSH as `pi` and run the command for the affected service:
+
+```sh
+# Missing buttons or icons
+bash ~/KlipperSnapmakerJ1/scripts/snapmaker_j1_links.sh KlipperScreen && sudo systemctl restart KlipperScreen
+# Unknown J1 configuration section
+bash ~/KlipperSnapmakerJ1/scripts/snapmaker_j1_links.sh klipper && sudo systemctl restart klipper
+```
+
+On older versions without `snapmaker_j1_links.sh`, use
+`cd ~/KlipperSnapmakerJ1 && bash install.sh && sudo systemctl restart moonraker klipper KlipperScreen`.
+The full installer also selects the J1 theme.
 
 ### Back to the stock firmware
 
@@ -1121,10 +1246,12 @@ updates of KlipperSnapmakerJ1 do not change it.
 ## Slicer
 
 Files sliced with a J1 printer profile (for example in OrcaSlicer) print
-without changes: the Snapmaker and Marlin g-codes of the J1 profiles are
-implemented as macros.  The IDEX mode of the file is applied when the
-print starts, and pressure advance (`M900`) and vibration compensation
-(`M593`) set by the slicer are applied too.
+without changes (one exception: the purge lines of Snapmaker Orca, see
+[below](#move-out-of-range-at-the-purge-line)): the Snapmaker and Marlin
+g-codes of the J1 profiles are implemented as macros.  The IDEX mode of
+the file is applied when the print starts, and pressure advance
+(`M900`) and vibration compensation (`M593`) set by the slicer are
+applied too.
 
 To send files from the slicer, add the printer as a Klipper (Moonraker)
 host with `snapmaker-j1.local`.
@@ -1135,6 +1262,22 @@ Y 100**, not at X 150.  The J1 profiles of OrcaSlicer have it so
 (**Printer settings → Basic information → Printable area**: size 324 ×
 200, origin 0 / 0).  A profile with a width of 300 mm places every print
 12 mm left of the center.
+
+### "Move out of range" at the purge line
+
+The J1 profile of **Snapmaker Orca** (start G-code "Update: 20241211")
+draws the purge lines to X -15 (left nozzle) and X 344 (right nozzle).
+The carriages only reach X -13 and about X 337: the stock firmware
+silently stops such moves at the limit, Klipper stops the print with
+`Move out of range: 344.000 ...` (or `-15.000`) before the first layer.
+The J1 profile of OrcaSlicer itself purges to X 0 and 324 and prints
+fine.
+
+Fix it once in the slicer: **Printer settings → Machine G-code →
+Machine start G-code**, replace `-15 : 344` with `-13 : 337` (three
+times, once per purge line), and slice again.  The purge lines end where
+the stock firmware stopped them anyway.  Reported to Snapmaker in
+[snapmaker-profiles#9](https://github.com/Snapmaker/snapmaker-profiles/issues/9).
 
 ## What is implemented
 
@@ -1150,6 +1293,7 @@ Y 100**, not at X 150.  The J1 profiles of OrcaSlicer have it so
 | Heaters | stock limits and protections; a missing hotend only blocks its heater; temperatures without a valid reading show N/A |
 | Light and screen | case light in four steps, dimmed after a time without touch; the screen switches off after 15 minutes |
 | Network | WLAN symbol with signal strength and the address of the web interface; network name `<name>.local` |
+| USB stick | files on a FAT32 stick in the folder `usb` of Print and Mainsail, read only |
 | Webcam | a USB webcam (UVC with MJPEG) streams to Mainsail while it is plugged in |
 | Noise | the stock noise modes (normal, silent, loud), set by the slicer (`M2000 S113`) or `SNAPMAKER_NOISE_MODE`; every print starts in normal mode |
 | Firmware | Klipper on the main controller, installed through the factory bootloader; the stock firmware can be installed again the same way |
