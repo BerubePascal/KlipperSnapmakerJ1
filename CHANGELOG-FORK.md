@@ -4,6 +4,33 @@ Changes made in this fork (BerubePascal/KlipperSnapmakerJ1) on top of the
 original repo (Nimrasol/KlipperSnapmakerJ1). The original's own history is in
 `CHANGELOG.md`, which this fork leaves untouched. Newest entries first.
 
+## 2026-12-10 — branch `bed-mesh-big-reading`
+
+- **Large reading on the measuring page.** The reading being typed now
+  fills the free space left of the keypad in large digits, with its
+  conversion (inch and mm) below it. Before, it was one small line.
+- **Readings in thou are typed without the decimal point.** The first
+  digit is the tenth of a thou, and each new digit pushes the others
+  left: 2, 0, 5 gives 20.5 thou. The point key is replaced by **±**,
+  which flips the sign at any time. Readings in mm and the Settings
+  numbers are typed as before.
+- **Keypad keys light up orange** while pressed and for a moment after a
+  tap, so every tap is seen.
+- **Points can be fixed from the result table** instead of measuring the
+  whole bed again.
+  - After the last reading, the bed stays hot and the printer homed while
+    the table is shown.
+  - Tap a value to **Edit Value** (retype it, nothing moves) or **Measure
+    Again** (the dial goes back to that point). Changed values are shown
+    in orange.
+  - **Check Reference** reads the reference point again and updates the
+    drift line.
+  - Save, Discard or Back ends the session: the bed lowers, the carriages
+    park and the heater goes off. Discard and Back now ask first, because
+    the measurement is lost.
+- Files: `klipperscreen/snapmaker_j1/bed_mesh.py`, `tests/test_bed_mesh.py`,
+  `CHANGELOG-FORK.md`.
+
 ## 2026-12-10 — branch `update-upstream-v1.9.0`
 
 - **Updated to the original's release v1.9.0** (2026-12-09). It brings

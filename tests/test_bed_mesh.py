@@ -136,6 +136,38 @@ class UnitsAndReachTest(unittest.TestCase):
                          [BM.REFERENCE])
 
 
+class AutoDecimalTest(unittest.TestCase):
+    """Dial readings in thou typed without the point (cash register)."""
+
+    def test_digits_fill_from_the_tenth(self):
+        self.assertEqual(BM.auto_decimal_value("2", False), 0.2)
+        self.assertEqual(BM.auto_decimal_value("205", False), 20.5)
+        self.assertEqual(BM.auto_decimal_value("205", True), -20.5)
+        self.assertEqual(BM.auto_decimal_text("2", False), "0.2")
+        self.assertEqual(BM.auto_decimal_text("205", True), "-20.5")
+
+    def test_empty_entry_is_zero(self):
+        self.assertEqual(BM.auto_decimal_value("", False), 0.)
+        # Never -0.0 (it would show as "-0.0" in the table)
+        self.assertEqual(str(BM.auto_decimal_value("", True)), "0.0")
+        self.assertEqual(BM.auto_decimal_text("", False), "0.0")
+        # The sign shows before the first digit
+        self.assertEqual(BM.auto_decimal_text("", True), "-0.0")
+
+    def test_value_back_to_digits(self):
+        for value in (0., 0.5, 20.5, -20.5, -3., 123.4):
+            digits, negative = BM.auto_decimal_digits(value)
+            self.assertEqual(BM.auto_decimal_value(digits, negative), value)
+        self.assertEqual(BM.auto_decimal_digits(0.), ("", False))
+        self.assertEqual(BM.auto_decimal_digits(-20.5), ("205", True))
+
+    def test_reading_keypad(self):
+        # Digits, sign and backspace; no point key
+        self.assertNotIn(".", BM.READING_KEYPAD)
+        self.assertIn(BM.PLUSMINUS, BM.READING_KEYPAD)
+        self.assertEqual(len(BM.READING_KEYPAD), 12)
+
+
 class FileTest(unittest.TestCase):
     def test_write_keeps_backup_and_restore_swaps(self):
         with tempfile.TemporaryDirectory() as folder:
