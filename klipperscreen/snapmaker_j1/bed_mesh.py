@@ -185,6 +185,13 @@ CHOSEN_CSS = b"""
 # How long a keypad key stays lit after a tap (ms): a quick tap is shorter
 # than one frame of the pressed look
 KEY_FLASH_MS = 150
+# Keypad key size and label font (dp).  The stock screen is 800 x 480 dp;
+# 3 keys of 88 leave about 470 dp for the text and reading on the left
+KEY_WIDTH = 88
+KEY_HEIGHT = 68
+KEY_HEIGHT_5_ROWS = 58
+KEY_SPACING = 8
+KEY_FONT = 28
 # Bed height adjustment at the reference point (start of a measurement):
 # step sizes in mm and the one chosen first.  The adjusted height is used
 # for every point of this run only; the Measuring Z setting stays
@@ -904,11 +911,19 @@ class Panel(ScreenPanel):
             The keys in reading order; the number keypad (with minus,
             point and backspace) when None.
         """
-        grid = Gtk.Grid(row_spacing=self._dp(6), column_spacing=self._dp(6),
+        keys = keys or KEYPAD + [BACKSPACE]
+        rows = (len(keys) + 2) // 3
+        # Large keys: the 4-row reading keypad is taller than the 5-row
+        # number keypad, which must still fit above the button bar
+        height = KEY_HEIGHT if rows <= 4 else KEY_HEIGHT_5_ROWS
+        grid = Gtk.Grid(row_spacing=self._dp(KEY_SPACING),
+                        column_spacing=self._dp(KEY_SPACING),
                         valign=Gtk.Align.CENTER)
-        for i, key in enumerate(keys or KEYPAD + [BACKSPACE]):
+        for i, key in enumerate(keys):
             button = self._button(key, "secondary", self._key, key,
                                   small=True)
+            button.set_size_request(self._dp(KEY_WIDTH), self._dp(height))
+            self._font(button.get_child(), KEY_FONT)
             # Filled orange while pressed and for a moment after a tap
             self._styled(button, "snap-key")
             button.connect("clicked", self._flash)

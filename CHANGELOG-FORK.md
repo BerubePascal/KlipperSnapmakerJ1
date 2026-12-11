@@ -4,6 +4,16 @@ Changes made in this fork (BerubePascal/KlipperSnapmakerJ1) on top of the
 original repo (Nimrasol/KlipperSnapmakerJ1). The original's own history is in
 `CHANGELOG.md`, which this fork leaves untouched. Newest entries first.
 
+## 2026-12-10 — branch `bed-mesh-ref-jog` (second commit)
+
+- **Larger keypad** on the bed mesh measuring page and on the Settings
+  number page.
+  - Keys of 88 × 68 dp with a 28 dp label. Before, they were 56 × 44 dp
+    with the normal text size.
+  - The 5-row Settings keypad uses 58 dp high keys, so it still fits
+    above the button bar.
+- Files: `klipperscreen/snapmaker_j1/bed_mesh.py`, `CHANGELOG-FORK.md`.
+
 ## 2026-12-10 — branch `bed-mesh-ref-jog`
 
 - **Bed height adjustable at the start reference point** of the dial
