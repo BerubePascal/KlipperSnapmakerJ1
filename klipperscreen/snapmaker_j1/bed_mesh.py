@@ -119,6 +119,18 @@ KEY = "bed_mesh_"
 KEYPAD = ["7", "8", "9", "4", "5", "6", "1", "2", "3", "-", "0", "."]
 BACKSPACE = "⌫"
 MAX_ENTRY = 8
+# Dial readings in thou are typed with an automatic decimal (as on a cash
+# register): the first digit is the tenth of a thou, each new digit pushes
+# the others left (2, 0, 5 = 20.5 thou).  The point key is not needed; the
+# sign key flips the sign at any time.
+PLUSMINUS = "±"
+READING_KEYPAD = ["7", "8", "9", "4", "5", "6", "1", "2", "3",
+                  PLUSMINUS, "0", BACKSPACE]
+AUTO_DECIMALS = 1
+MAX_DIGITS = 6
+# Measuring page: font sizes (dp) of the reading and of its conversion
+READING_SIZE = 72
+CONVERSION_SIZE = 26
 
 # Numeric settings: key, title, unit, default, minimum, maximum, integer
 SETTINGS = [
@@ -148,7 +160,31 @@ CHOICES = [
 CHOSEN_CSS = b"""
 .snapj1 button.snap-secondary.snap-chosen { border-color: #ff8a00; }
 .snapj1 button.snap-secondary.snap-chosen label { color: #ff8a00; }
+.snapj1 button.snap-secondary.snap-key:active,
+.snapj1 button.snap-secondary.snap-key.snap-flash {
+    background-image: none;
+    background-color: #ff8a00;
+    border-color: #ff8a00;
+}
+.snapj1 button.snap-secondary.snap-key:active label,
+.snapj1 button.snap-secondary.snap-key.snap-flash label { color: #1a1c28; }
+.snapj1 button.snap-cell {
+    background: none;
+    border: 1px solid #5a5d6e;
+    border-radius: 6px;
+    box-shadow: none;
+    min-height: 0;
+    min-width: 0;
+    padding: 2px 6px;
+}
+.snapj1 button.snap-cell label { color: #ffffff; }
+.snapj1 button.snap-cell.snap-cell-changed label { color: #ff8a00; }
+.snapj1 button.snap-cell:active { background-color: #ff8a00; }
+.snapj1 button.snap-cell:active label { color: #1a1c28; }
 """
+# How long a keypad key stays lit after a tap (ms): a quick tap is shorter
+# than one frame of the pressed look
+KEY_FLASH_MS = 150
 _css_installed = []
 
 
@@ -329,6 +365,68 @@ def format_value(mm, unit, signed=True):
 def unit_name(unit):
     """Short unit label for display."""
     return _("thou") if unit == "thou" else "mm"
+
+
+def auto_decimal_value(digits, negative):
+    """The value of an automatic-decimal entry.
+
+    Parameters
+    ----------
+    digits : str
+        Digits typed, without sign or point (``"205"``); empty means 0.
+    negative : bool
+        The sign key was set.
+
+    Returns
+    -------
+    float
+        For example 20.5 for ``"205"``, -20.5 when negative.  An empty
+        entry is 0.0, never -0.0.
+    """
+    if not digits:
+        return 0.
+    value = int(digits) / 10. ** AUTO_DECIMALS
+    return -value if negative else value
+
+
+def auto_decimal_text(digits, negative):
+    """An automatic-decimal entry for display.
+
+    Parameters
+    ----------
+    digits : str
+        Digits typed, without sign or point.
+    negative : bool
+        The sign key was set.
+
+    Returns
+    -------
+    str
+        For example ``"20.5"``, ``"-0.5"``, ``"0.0"``; ``"-0.0"`` when only
+        the sign was set so far, so that the sign shows before the digits.
+    """
+    text = digits.rjust(AUTO_DECIMALS + 1, "0")
+    text = "%s.%s" % (text[:-AUTO_DECIMALS], text[-AUTO_DECIMALS:])
+    return ("-" if negative else "") + text
+
+
+def auto_decimal_digits(value):
+    """Digits and sign of a value, to edit it again with automatic decimal.
+
+    Parameters
+    ----------
+    value : float
+        A reading typed before.
+
+    Returns
+    -------
+    tuple of (str, bool)
+        The digits without leading zeros (empty for 0) and whether it is
+        negative.
+    """
+    digits = "%d" % round(abs(value) * 10 ** AUTO_DECIMALS)
+    digits = digits.lstrip("0")
+    return digits, bool(digits) and value < 0
 
 
 def _cell(axis, value):
@@ -567,6 +665,13 @@ class Panel(ScreenPanel):
         self.ref_start = self.ref_end = None
         self.previous_profile = ""
         self.mesh = None
+        # Review: after the last reading the table is shown with the bed
+        # still hot and the printer homed; points can be edited (target)
+        # or measured again until Save or Discard.  changed: points edited
+        # or measured again, marked in the table
+        self.reviewing = False
+        self.target = None
+        self.changed = set()
         self.busy = False
         self.heat_timer = None
         self.awake_timer = None
@@ -574,6 +679,10 @@ class Panel(ScreenPanel):
         # highlighted) is replaced by the first key typed
         self.entry = ""
         self.selected = False
+        # Automatic decimal (dial readings in thou): self.entry holds the
+        # digits only, the sign is apart
+        self.auto_decimal = False
+        self.negative = False
         self.on_entry = None
         self.number_key = None
         self.w = {}
@@ -636,6 +745,29 @@ class Panel(ScreenPanel):
         if light is not None:
             light.activity()
         return True
+
+    def _font(self, widget, size):
+        """Give one label its own font size.
+
+        Parameters
+        ----------
+        widget : Gtk.Label
+            The label.
+        size : float
+            Font size in dp (scaled to the screen like the stock pages).
+
+        Returns
+        -------
+        Gtk.Label
+            The label, for chaining.
+        """
+        provider = Gtk.CssProvider()
+        provider.load_from_data(
+            ("label { font-size: %dpx; }" % self._dp(size)).encode())
+        # Above the add-on stylesheet, for this label only
+        widget.get_style_context().add_provider(
+            provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 12)
+        return widget
 
     def _text(self, text, *classes, **kwargs):
         """A wrapping label."""
@@ -710,14 +842,37 @@ class Panel(ScreenPanel):
         store.save(KEY + key, value)
 
     # Keypad (number entry and dial readings)
-    def _keypad(self):
-        """A 3-column keypad calling self._key."""
+    def _keypad(self, keys=None):
+        """A 3-column keypad calling self._key.
+
+        Parameters
+        ----------
+        keys : list of str or None
+            The keys in reading order; the number keypad (with minus,
+            point and backspace) when None.
+        """
         grid = Gtk.Grid(row_spacing=self._dp(6), column_spacing=self._dp(6),
                         valign=Gtk.Align.CENTER)
-        for i, key in enumerate(KEYPAD + [BACKSPACE]):
-            grid.attach(self._button(key, "secondary", self._key, key,
-                                     small=True), i % 3, i // 3, 1, 1)
+        for i, key in enumerate(keys or KEYPAD + [BACKSPACE]):
+            button = self._button(key, "secondary", self._key, key,
+                                  small=True)
+            # Filled orange while pressed and for a moment after a tap
+            self._styled(button, "snap-key")
+            button.connect("clicked", self._flash)
+            grid.attach(button, i % 3, i // 3, 1, 1)
         return grid
+
+    @staticmethod
+    def _flash(button):
+        """Light a keypad key for KEY_FLASH_MS, so every tap is seen."""
+        ctx = button.get_style_context()
+        ctx.add_class("snap-flash")
+
+        def off():
+            ctx.remove_class("snap-flash")
+            return False
+
+        GLib.timeout_add(KEY_FLASH_MS, off)
 
     def _key(self, widget, key):
         """Digits, minus (first character only), point, backspace.
@@ -727,6 +882,10 @@ class Panel(ScreenPanel):
         starts a new number, backspace clears it.
         """
         if self.on_entry is None or self.busy:
+            return
+        if self.auto_decimal:
+            self._auto_key(key)
+            self.on_entry()
             return
         if self.selected:
             self.selected = False
@@ -750,8 +909,35 @@ class Panel(ScreenPanel):
             self.entry += key
         self.on_entry()
 
+    def _auto_key(self, key):
+        """A key of the automatic-decimal entry (dial readings in thou).
+
+        A digit is appended (the others move left), backspace removes the
+        last digit, the sign key flips the sign at any time.  While the
+        entry is selected, a digit replaces the whole reading (sign back to
+        positive) and backspace clears it to 0; the sign key flips the
+        sign of the selected reading and ends the selection.
+        """
+        if key == PLUSMINUS:
+            self.negative = not self.negative
+            self.selected = False
+            return
+        if self.selected:
+            self.selected = False
+            self.entry = ""
+            self.negative = False
+            if key == BACKSPACE:
+                return
+        if key == BACKSPACE:
+            self.entry = self.entry[:-1]
+        elif len(self.entry) < MAX_DIGITS:
+            # Leading zeros add nothing (0, 5 = 0.5)
+            self.entry = (self.entry + key).lstrip("0")
+
     def _entry_value(self):
         """The typed entry as a float, or None when not a number."""
+        if self.auto_decimal:
+            return auto_decimal_value(self.entry, self.negative)
         try:
             return float(self.entry)
         except ValueError:
@@ -760,7 +946,11 @@ class Panel(ScreenPanel):
     def _entry_markup(self):
         """The entry for a label (Pango markup): highlighted while selected,
         an underscore when empty."""
-        text = GLib.markup_escape_text(self.entry or "_")
+        if self.auto_decimal:
+            shown = auto_decimal_text(self.entry, self.negative)
+        else:
+            shown = self.entry or "_"
+        text = GLib.markup_escape_text(shown)
         if self.selected:
             return ('<span background="#ff8a00" foreground="#1a1c28">'
                     '&#160;%s&#160;</span>' % text)
@@ -930,6 +1120,7 @@ class Panel(ScreenPanel):
         box.pack_end(bar, False, False, 0)
         value = self.values[key]
         self.entry = "%d" % value if integer else "%g" % value
+        self.auto_decimal = False
         # The current value is selected: typing replaces it
         self.selected = True
         self.on_entry = self._number_changed
@@ -988,6 +1179,8 @@ class Panel(ScreenPanel):
         self.pos = 0
         self.ref_start = self.ref_end = None
         self.mesh = None
+        self.reviewing = False
+        self.changed = set()
         self.running = True
         # The screen (and a case light dimmed with it) stays on for the
         # whole measurement, also while homing, heating and moving
@@ -1068,9 +1261,12 @@ class Panel(ScreenPanel):
         """Measure at the reference point (state ref_start or ref_end)."""
         self.state = "moving"
         self._set_status(_("Moving to the reference point..."))
-        value = self.ref_start if state == "ref_start" else self.ref_end
+        value = {"ref_start": self.ref_start,
+                 "ref_end": self.ref_end}.get(state)
 
         def arrived():
+            if self.state != "moving":
+                return  # cancelled meanwhile (reference check)
             self.state = state
             self._show_prompt(value)
 
@@ -1091,9 +1287,15 @@ class Panel(ScreenPanel):
 
     # Measuring page
     def _show_run(self):
-        """Measuring page: text on the left, keypad on the right."""
+        """Measuring page: text and the reading on the left, keypad on the
+        right.
+
+        The reading is shown in large digits in the free space under the
+        instructions, with its conversion (inch and mm) below it.
+        """
         self.w = {}
         self.on_entry = None
+        thou = self.values["unit"] == "thou"
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, vexpand=True)
         main = Gtk.Box(spacing=self._dp(16), vexpand=True)
         for side in ("start", "end", "top"):
@@ -1102,22 +1304,38 @@ class Panel(ScreenPanel):
                        spacing=self._dp(8), hexpand=True)
         self.w["title"] = self._text("", "snap-title")
         self.w["status"] = self._text("", hexpand=True)
-        self.w["entry"] = self._styled(
-            Gtk.Label(label="", xalign=0), "snap-value")
+        # The reading block fills the space left under the instructions
+        reading = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,
+                          spacing=self._dp(4), valign=Gtk.Align.CENTER)
+        self.w["caption"] = self._styled(Gtk.Label(label="", xalign=0),
+                                         "snap-progress")
+        self.w["entry"] = self._font(self._styled(
+            Gtk.Label(label="", xalign=0), "snap-value"), READING_SIZE)
+        self.w["convert"] = self._font(self._styled(
+            Gtk.Label(label="", xalign=0), "snap-value"), CONVERSION_SIZE)
+        reading.pack_start(self.w["caption"], False, False, 0)
+        reading.pack_start(self.w["entry"], False, False, 0)
+        reading.pack_start(self.w["convert"], False, False, 0)
         left.pack_start(self.w["title"], False, False, 0)
         left.pack_start(self.w["status"], False, False, 0)
-        left.pack_start(self.w["entry"], False, False, self._dp(8))
+        left.pack_start(reading, True, True, 0)
         main.pack_start(left, True, True, 0)
-        self.w["keypad"] = self._keypad()
+        self.w["keypad"] = self._keypad(READING_KEYPAD if thou else None)
         main.pack_start(self.w["keypad"], False, False, 0)
         box.pack_start(main, True, True, 0)
         bar = self._bar()
         for side in ("start", "end"):
             getattr(bar, "set_margin_" + side)(self._dp(12))
-        # Abort works at any time, also while the printer moves or heats
-        bar.pack_start(self._button(_("Abort"), "secondary", self._ask_abort),
-                       False, False, 0)
-        self.w["next"] = self._button(_("Next"), "primary", self._next)
+        # Abort works at any time, also while the printer moves or heats.
+        # Editing one point from the table: Cancel goes back to the table
+        if self.reviewing:
+            bar.pack_start(self._button(_("Cancel"), "secondary",
+                                        self._cancel_step), False, False, 0)
+        else:
+            bar.pack_start(self._button(_("Abort"), "secondary",
+                                        self._ask_abort), False, False, 0)
+        self.w["next"] = self._button(
+            _("OK") if self.reviewing else _("Next"), "primary", self._next)
         bar.pack_end(self.w["next"], False, False, 0)
         self.w["previous"] = self._button(_("Previous"), "secondary",
                                           self._previous)
@@ -1133,7 +1351,8 @@ class Panel(ScreenPanel):
         self.on_entry = None
         self.w["title"].set_label(_("Please wait"))
         self.w["status"].set_label(text)
-        self.w["entry"].set_label("")
+        for name in ("caption", "entry", "convert"):
+            self.w[name].set_label("")
         self._update_buttons()
 
     def _show_prompt(self, value):
@@ -1146,7 +1365,27 @@ class Panel(ScreenPanel):
             editing.
         """
         unit = unit_name(self.values["unit"])
-        if self.state == "ref_start":
+        if self.state in ("edit", "retake"):
+            ix, iy = self.target
+            self.w["title"].set_label(
+                _("Edit the reading") if self.state == "edit"
+                else _("Measure again"))
+            where = _("X %g, Y %g (column %d, row %d from the front)") % (
+                self.xs[ix], self.ys[iy], ix + 1, iy + 1)
+            if self.state == "edit":
+                self.w["status"].set_label(
+                    _("Point %s. Type the corrected reading in %s; nothing"
+                      " moves.") % (where, unit))
+            else:
+                self.w["status"].set_label(
+                    _("Dial tip at %s. Enter the new reading in %s.") % (
+                        where, unit))
+        elif self.state == "ref_check":
+            self.w["title"].set_label(_("Check the reference"))
+            self.w["status"].set_label(
+                _("At the reference point X%g Y%g. Enter the reading: the"
+                  " drift on the table is updated.") % REFERENCE)
+        elif self.state == "ref_start":
             self.w["title"].set_label(_("Reference point"))
             self.w["status"].set_label(
                 _("The dial tip is over X%g Y%g with the bed at Z %g, where"
@@ -1167,21 +1406,31 @@ class Panel(ScreenPanel):
                   " front). Enter the reading in %s.") % (
                     self.xs[ix], self.ys[iy], ix + 1, iy + 1, unit))
         # 0 by default (Next is active at once), or the reading typed before
-        # at this position; either way selected, so typing replaces it
-        self.entry = "0" if value is None else ("%g" % value)
+        # at this position; either way selected, so typing replaces it.
+        # In thou, typed with the automatic decimal (no point key)
+        self.auto_decimal = self.values["unit"] == "thou"
+        if self.auto_decimal:
+            self.entry, self.negative = auto_decimal_digits(
+                0. if value is None else value)
+        else:
+            self.entry = "0" if value is None else ("%g" % value)
         self.selected = True
         self.on_entry = self._reading_changed
         self._reading_changed()
 
     def _reading_changed(self):
+        """Show the reading being typed (large) and its conversion."""
         unit = self.values["unit"]
-        text = GLib.markup_escape_text(_("Reading: %s %s")) % (
-            self._entry_markup(), GLib.markup_escape_text(unit_name(unit)))
+        self.w["caption"].set_label(_("Reading"))
+        # The unit smaller than the digits, in the same line
+        self.w["entry"].set_markup("%s <small><small>%s</small></small>" % (
+            self._entry_markup(), GLib.markup_escape_text(unit_name(unit))))
         value = self._entry_value()
         if unit == "thou" and value is not None:
-            text += "  (%.4f in, %.3f mm)" % (value / 1000.,
-                                               to_mm(value, unit))
-        self.w["entry"].set_markup(text)
+            self.w["convert"].set_label("%.4f in · %.3f mm" % (
+                value / 1000., to_mm(value, unit)))
+        else:
+            self.w["convert"].set_label("")
         self._update_buttons()
 
     def _update_buttons(self):
@@ -1193,6 +1442,8 @@ class Panel(ScreenPanel):
             asking and self._entry_value() is not None)
         self.w["previous"].set_sensitive(asking and self.state == "point"
                                          and self.pos > 0)
+        # One point edited from the table: no Previous
+        self.w["previous"].set_visible(not self.reviewing)
         self.w["keypad"].set_sensitive(asking)
 
     def _next(self, widget):
@@ -1212,12 +1463,92 @@ class Panel(ScreenPanel):
                 self._goto_reference("ref_end")
         elif self.state == "ref_end":
             self.ref_end = value
-            unit = self.values["unit"]
-            readings_mm = {k: to_mm(r, unit) for k, r in self.readings.items()}
-            self.mesh = build_mesh(self.xs, self.ys, readings_mm,
-                                   self.values["sign"])
-            self._end_run()
-            self._show_result()
+            self._start_review()
+        elif self.state in ("edit", "retake"):
+            self.readings[self.target] = value
+            self.changed.add(self.target)
+            self._back_to_table()
+        elif self.state == "ref_check":
+            self.ref_end = value
+            self._back_to_table()
+
+    def _rebuild_mesh(self):
+        """The mesh from the readings (after the run, an edit or a retake)."""
+        unit = self.values["unit"]
+        readings_mm = {k: to_mm(r, unit) for k, r in self.readings.items()}
+        self.mesh = build_mesh(self.xs, self.ys, readings_mm,
+                               self.values["sign"])
+
+    def _lift(self):
+        """Bed down to the safe Z (the dial off the glass), no waiting.
+
+        Sent directly, not through _gcode: nothing waits for it, and the
+        next move script starts with the same lift anyway.
+        """
+        v = self.values
+        self._screen._ws.api.gcode_script("G90\nG1 Z%g F%d" % (
+            v["safe_z"], v["z_speed"] * 60))
+
+    def _start_review(self):
+        """All points measured: show the table, the printer stays ready.
+
+        The bed stays at its temperature and the printer homed, so points
+        can be edited or measured again from the table. Save or Discard
+        ends the session (bed down, park, heater off).
+        """
+        self.reviewing = True
+        self.changed = set()
+        self._back_to_table()
+
+    def _back_to_table(self):
+        """End an edit, retake or reference check: lift, update, table."""
+        self.on_entry = None
+        self.state = "review"
+        self._lift()
+        self._rebuild_mesh()
+        self._show_result()
+
+    def _cancel_step(self, widget):
+        """Cancel on an edit, retake or reference check: nothing changes.
+
+        A move in progress finishes; its prompt is not shown (the state is
+        no longer "moving").
+        """
+        self.on_entry = None
+        self.state = "review"
+        self._lift()
+        self._show_result()
+
+    def _edit_point(self, point):
+        """Retype the reading of one point (nothing moves)."""
+        self.target = point
+        self._show_run()
+        self.state = "edit"
+        self._show_prompt(self.readings.get(point))
+
+    def _retake_point(self, point):
+        """Move the dial to one point again and ask for a new reading."""
+        ix, iy = point
+        self.target = point
+        self._show_run()
+        self.state = "moving"
+        self._set_status(_("Moving to X %g, Y %g...") % (
+            self.xs[ix], self.ys[iy]))
+
+        def arrived():
+            if self.state != "moving":
+                return  # cancelled meanwhile
+            self.state = "retake"
+            self._show_prompt(None)
+
+        self._gcode(self._move_script((self.xs[ix], self.ys[iy])), arrived)
+
+    def _check_reference(self, widget):
+        """From the table: read the reference point again (drift)."""
+        if self.busy:
+            return
+        self._show_run()
+        self._goto_reference("ref_check")
 
     def _previous(self, widget):
         if self.state == "point" and self.pos > 0 and not self.busy:
@@ -1235,6 +1566,7 @@ class Panel(ScreenPanel):
         writes the new one and restarts Klipper.
         """
         self.running = False
+        self.reviewing = False
         self.on_entry = None
         if self.awake_timer is not None:
             GLib.source_remove(self.awake_timer)
@@ -1306,8 +1638,12 @@ class Panel(ScreenPanel):
                             " measure again") % DRIFT_WARNING
         box.pack_start(self._text(drift_text, "snap-warning" if warn
                                   else "snap-progress"), False, False, 0)
-        # The table as seen from the front of the printer: back row on top
-        table = Gtk.Grid(column_spacing=self._dp(10),
+        box.pack_start(self._text(
+            _("Tap a value to edit it or measure it again (orange = changed)."),
+            "snap-progress"), False, False, 0)
+        # The table as seen from the front of the printer: back row on top.
+        # Each value is a button
+        table = Gtk.Grid(column_spacing=self._dp(4),
                          row_spacing=self._dp(2))
         for col, x in enumerate(self.xs):
             table.attach(self._text("X%g" % x, "snap-progress"),
@@ -1316,9 +1652,14 @@ class Panel(ScreenPanel):
             table.attach(self._text("Y%g" % self.ys[iy], "snap-progress"),
                          0, row + 1, 1, 1)
             for ix in range(len(self.xs)):
-                table.attach(self._text(format_value(self.mesh[iy][ix],
-                                                     unit)),
-                             ix + 1, row + 1, 1, 1)
+                cell = Gtk.Button(label=format_value(self.mesh[iy][ix], unit),
+                                  can_focus=False)
+                self._styled(cell, "snap-cell")
+                if (ix, iy) in self.changed:
+                    self._styled(cell, "snap-cell-changed")
+                cell.connect("clicked", self._keep_awake)
+                cell.connect("clicked", self._ask_point, (ix, iy))
+                table.attach(cell, ix + 1, row + 1, 1, 1)
         scroll = self._gtk.ScrolledWindow()  # touch drag scrolling
         # Large grids are wider than the screen: scroll both ways
         scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
@@ -1326,13 +1667,75 @@ class Panel(ScreenPanel):
         box.pack_start(scroll, True, True, 0)
         bar = self._bar()
         bar.pack_start(self._button(_("Discard"), "secondary",
-                                    self._discard), False, False, 0)
+                                    self._ask_discard), False, False, 0)
+        bar.pack_start(self._button(_("Check Reference"), "secondary",
+                                    self._check_reference), False, False, 0)
         bar.pack_end(self._button(_("Save and Restart"), "primary",
                                   self._save), False, False, 0)
         box.pack_end(bar, False, False, 0)
         self._set_page("result", box)
 
-    def _discard(self, widget):
+    def _ask_point(self, widget, point):
+        """Tapped table value: edit it or measure it again."""
+        if self.busy:
+            return
+        ix, iy = point
+        unit = self.values["unit"]
+        label = Gtk.Label(
+            label=_("X %g, Y %g\nReading %s %s, deviation %s %s") % (
+                self.xs[ix], self.ys[iy],
+                # As typed (a minus sign only when negative)
+                format_value(to_mm(self.readings[point], unit), unit,
+                             signed=False),
+                unit_name(unit), format_value(self.mesh[iy][ix], unit),
+                unit_name(unit)),
+            wrap=True, hexpand=True, vexpand=True,
+            justify=Gtk.Justification.CENTER)
+        buttons = [
+            {"name": _("Edit Value"), "response": Gtk.ResponseType.OK,
+             "style": "dialog-info"},
+            {"name": _("Measure Again"), "response": Gtk.ResponseType.APPLY,
+             "style": "dialog-info"},
+            {"name": _("Cancel"), "response": Gtk.ResponseType.CANCEL,
+             "style": "dialog-secondary"},
+        ]
+
+        def response(dialog, response_id):
+            self._gtk.remove_dialog(dialog)
+            if not self.reviewing:
+                return
+            if response_id == Gtk.ResponseType.OK:
+                self._edit_point(point)
+            elif response_id == Gtk.ResponseType.APPLY:
+                self._retake_point(point)
+
+        self._gtk.Dialog(_("Bed Mesh"), buttons, label, response)
+
+    def _ask_discard(self, widget):
+        """Confirm before throwing the measurement away."""
+        buttons = [
+            {"name": _("Discard"), "response": Gtk.ResponseType.OK,
+             "style": "dialog-error"},
+            {"name": _("Keep"), "response": Gtk.ResponseType.CANCEL,
+             "style": "dialog-info"},
+        ]
+        label = Gtk.Label(
+            label=_("Discard this measurement? The bed lowers, the carriages"
+                    " park and the previous mesh stays."),
+            wrap=True, hexpand=True, vexpand=True,
+            justify=Gtk.Justification.CENTER)
+        self._gtk.Dialog(_("Bed Mesh"), buttons, label,
+                         self._discard_response)
+
+    def _discard_response(self, dialog, response_id):
+        self._gtk.remove_dialog(dialog)
+        if response_id == Gtk.ResponseType.OK:
+            self._discard()
+
+    def _discard(self):
+        """End the session without saving."""
+        if self.running:
+            self._end_run()
         self.mesh = None
         self._show_main()
 
@@ -1358,13 +1761,27 @@ class Panel(ScreenPanel):
         logging.info("Bed mesh saved to %s", MESH_FILE)
         self._screen.show_popup_message(
             _("Bed mesh saved. Klipper restarts to load it."), level=1)
+        # Bed down, park, heater off (queued before the restart)
+        if self.running:
+            self._end_run()
         self.mesh = None
         self._show_main()
         self._screen._ws.api.gcode_script("RESTART")
 
     # KlipperScreen hooks
     def back(self):
-        """Back button: abort a measurement, or go back one page."""
+        """Back button: abort a measurement, or go back one page.
+
+        In the review (table after the measurement): on an edit, retake or
+        reference check it cancels that step; on the table it asks to
+        discard the measurement.
+        """
+        if self.running and self.reviewing:
+            if self.page == "run":
+                self._cancel_step(None)
+            else:
+                self._ask_discard(None)
+            return True
         if self.running:
             self._ask_abort(None)
             return True
