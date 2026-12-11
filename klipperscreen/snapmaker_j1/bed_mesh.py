@@ -732,6 +732,8 @@ class Panel(ScreenPanel):
         # chosen adjustment step
         self.run_z = 0.
         self.jog_step = JOG_DEFAULT
+        # Reading typed at the reference before opening the height page
+        self.height_value = None
         self.busy = False
         self.heat_timer = None
         self.awake_timer = None
@@ -1392,9 +1394,6 @@ class Panel(ScreenPanel):
         reading.pack_start(self.w["convert"], False, False, 0)
         left.pack_start(self.w["title"], False, False, 0)
         left.pack_start(self.w["status"], False, False, 0)
-        # Bed height adjustment, shown only at the start reference
-        self.w["jog"] = self._jog_controls()
-        left.pack_start(self.w["jog"], False, False, 0)
         left.pack_start(reading, True, True, 0)
         main.pack_start(left, True, True, 0)
         self.w["keypad"] = self._keypad(READING_KEYPAD if thou else None)
@@ -1411,6 +1410,10 @@ class Panel(ScreenPanel):
         else:
             bar.pack_start(self._button(_("Abort"), "secondary",
                                         self._ask_abort), False, False, 0)
+            # Opens the bed height page; active at the start reference only
+            self.w["height"] = self._button(_("Bed Height"), "secondary",
+                                            self._show_height)
+            bar.pack_start(self.w["height"], False, False, 0)
         self.w["next"] = self._button(
             _("OK") if self.reviewing else _("Next"), "primary", self._next)
         bar.pack_end(self.w["next"], False, False, 0)
@@ -1421,58 +1424,79 @@ class Panel(ScreenPanel):
         self._set_page("run", box)
         self._update_buttons()
 
-    def _jog_controls(self):
-        """Bed height adjustment at the reference: step choice, Bed Up,
-        Bed Down and the current measuring Z.
-
-        Returns
-        -------
-        Gtk.Box
-            Hidden until the start reference asks for the reading.
+    def _show_height(self, widget=None):
+        """Bed height page (from the start reference): step choice, Bed Up,
+        Bed Down and the current measuring Z; Done goes back to the
+        reference reading.
         """
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,
-                      spacing=self._dp(6), no_show_all=True)
-        steps = Gtk.Box(spacing=self._dp(6))
-        steps.pack_start(self._styled(Gtk.Label(label=_("Step")),
+        if self.state != "ref_start" or self.busy:
+            return
+        # The reading typed so far comes back with Done
+        self.height_value = self._entry_value()
+        self.on_entry = None
+        self.w = {}
+        box = self._page_box()
+        box.pack_start(self._text(_("Bed Height at the Reference"),
+                                  "snap-title"), False, False, 0)
+        box.pack_start(self._text(
+            _("Move the bed until the dial has the preload you want. Every"
+              " point of this measurement uses this height. Then tap Done"
+              " and zero the dial.")), False, False, 0)
+        steps = Gtk.Box(spacing=self._dp(KEY_SPACING))
+        steps.pack_start(self._styled(Gtk.Label(label=_("Step (mm)")),
                                       "snap-progress"), False, False, 0)
         self.w["jog_steps"] = {}
         for step in JOG_STEPS:
             button = self._button("%g" % step, "secondary", self._jog_step,
                                   step, small=True)
+            button.set_size_request(self._dp(KEY_WIDTH), self._dp(56))
+            self._font(button.get_child(), 22)
             self.w["jog_steps"][step] = button
             steps.pack_start(button, False, False, 0)
-        moves = Gtk.Box(spacing=self._dp(12))
+        box.pack_start(steps, False, False, self._dp(8))
+        moves = Gtk.Box(spacing=self._dp(16), vexpand=True,
+                        valign=Gtk.Align.CENTER)
         # Bed Up = Z smaller (toward the nozzle plane)
         self.w["jog_up"] = self._button(_("Bed Up"), "secondary", self._jog,
                                         -1)
         self.w["jog_down"] = self._button(_("Bed Down"), "secondary",
                                           self._jog, 1)
-        self.w["jog_z"] = self._styled(Gtk.Label(label="", xalign=0),
-                                       "snap-value")
-        moves.pack_start(self.w["jog_up"], False, False, 0)
-        moves.pack_start(self.w["jog_down"], False, False, 0)
-        moves.pack_start(self.w["jog_z"], False, False, 0)
-        box.pack_start(steps, False, False, 0)
-        box.pack_start(moves, False, False, 0)
-        for child in (steps, moves):
-            child.show_all()
-        return box
+        for button in (self.w["jog_up"], self.w["jog_down"]):
+            button.set_size_request(self._dp(180), self._dp(KEY_HEIGHT))
+            self._font(button.get_child(), 24)
+            # Light up like the keypad keys
+            self._styled(button, "snap-key")
+            button.connect("clicked", self._flash)
+            moves.pack_start(button, False, False, 0)
+        self.w["jog_z"] = self._font(self._styled(
+            Gtk.Label(label="", xalign=0), "snap-value"), 36)
+        moves.pack_start(self.w["jog_z"], False, False, self._dp(8))
+        box.pack_start(moves, True, True, 0)
+        bar = self._bar()
+        bar.pack_start(self._button(_("Abort"), "secondary", self._ask_abort),
+                       False, False, 0)
+        self.w["done"] = self._button(_("Done"), "primary", self._height_done)
+        bar.pack_end(self.w["done"], False, False, 0)
+        box.pack_end(bar, False, False, 0)
+        self._set_page("height", box)
+        self._jog_refresh()
+
+    def _height_done(self, widget=None):
+        """Back from the bed height page to the reference reading."""
+        if self.page != "height":
+            return
+        self._show_run()
+        self._show_prompt(self.height_value)
 
     def _jog_shown(self):
-        """Whether the bed height can be adjusted now (start reference)."""
-        return self.page == "run" and self.state == "ref_start"
+        """Whether the bed height can be adjusted now (its page is open)."""
+        return self.page == "height" and self.state == "ref_start"
 
     def _jog_refresh(self):
-        """Show or hide the adjustment, chosen step, Z and its limits."""
-        if self.page != "run":
+        """Chosen step, current Z and the limits of Bed Up / Bed Down."""
+        if not self._jog_shown():
             return
-        shown = self._jog_shown()
-        self.w["jog"].set_visible(shown)
-        # Room for the adjustment: the conversion line steps aside (the
-        # reading there is usually 0 after zeroing the dial)
-        self.w["convert"].set_visible(not shown)
-        if not shown:
-            return
+        self.w["done"].set_sensitive(not self.busy)
         for step, button in self.w["jog_steps"].items():
             ctx = button.get_style_context()
             if step == self.jog_step:
@@ -1554,9 +1578,10 @@ class Panel(ScreenPanel):
             self.w["title"].set_label(_("Reference point"))
             self.w["status"].set_label(
                 _("The dial tip is over X%g Y%g, where the J1 calibration"
-                  " sets Z=0. Adjust the bed height if the dial needs more"
-                  " or less preload (every point uses it), zero the dial,"
-                  " then enter the reading (0 if zeroed).") % REFERENCE)
+                  " sets Z=0 (bed at Z %.2f). For more or less dial preload,"
+                  " tap Bed Height. Zero the dial, then enter the reading"
+                  " (0 if zeroed).") % (REFERENCE[0], REFERENCE[1],
+                                         self.run_z))
         elif self.state == "ref_end":
             self.w["title"].set_label(_("Check the reference"))
             self.w["status"].set_label(
@@ -1600,6 +1625,9 @@ class Panel(ScreenPanel):
 
     def _update_buttons(self):
         """Next needs a valid reading; keys only while a reading is asked."""
+        if self.page == "height":
+            self._jog_refresh()
+            return
         if self.page != "run":
             return
         asking = self.on_entry is not None and not self.busy
@@ -1610,7 +1638,9 @@ class Panel(ScreenPanel):
         # One point edited from the table: no Previous
         self.w["previous"].set_visible(not self.reviewing)
         self.w["keypad"].set_sensitive(asking)
-        self._jog_refresh()
+        if "height" in self.w:
+            self.w["height"].set_sensitive(asking
+                                           and self.state == "ref_start")
 
     def _next(self, widget):
         value = self._entry_value()
@@ -1948,6 +1978,9 @@ class Panel(ScreenPanel):
                 self._cancel_step(None)
             else:
                 self._ask_discard(None)
+            return True
+        if self.running and self.page == "height":
+            self._height_done()
             return True
         if self.running:
             self._ask_abort(None)

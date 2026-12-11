@@ -4,6 +4,20 @@ Changes made in this fork (BerubePascal/KlipperSnapmakerJ1) on top of the
 original repo (Nimrasol/KlipperSnapmakerJ1). The original's own history is in
 `CHANGELOG.md`, which this fork leaves untouched. Newest entries first.
 
+## 2026-12-10 — branch `bed-mesh-height-page`
+
+- **The bed height adjustment has its own page.** On the printer it was
+  shown on the measuring page at the reference step, and it pushed the
+  keypad off the screen.
+  - A **Bed Height** button in the bottom bar, between Abort and
+    Previous, opens it. It's active only at the start reference.
+  - The page has the step choice, large **Bed Up** / **Bed Down**
+    buttons, and the current height.
+  - **Done** (or Back) returns to the reference reading. Abort still
+    works from the page.
+  - The reference text shows the current bed height.
+- Files: `klipperscreen/snapmaker_j1/bed_mesh.py`, `CHANGELOG-FORK.md`.
+
 ## 2026-12-10 — branch `bed-mesh-ref-jog` (second commit)
 
 - **Larger keypad** on the bed mesh measuring page and on the Settings
