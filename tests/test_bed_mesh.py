@@ -168,6 +168,35 @@ class AutoDecimalTest(unittest.TestCase):
         self.assertEqual(len(BM.READING_KEYPAD), 12)
 
 
+class JogTest(unittest.TestCase):
+    """Bed height adjustment at the start reference."""
+
+    def test_steps_and_rounding(self):
+        self.assertEqual(BM.jog_z(0.2, 0.1, 1, 9.5), 0.3)
+        self.assertEqual(BM.jog_z(0.3, 0.01, -1, 9.5), 0.29)
+        self.assertEqual(BM.jog_z(1., 0.05, 1, 9.5), 1.05)
+
+    def test_never_above_the_nozzle_plane(self):
+        # Bed Up stops at Z 0
+        self.assertEqual(BM.jog_z(0.05, 0.1, -1, 9.5), 0.)
+        self.assertEqual(BM.jog_z(0., 1., -1, 9.5), 0.)
+
+    def test_stays_below_the_lift_height(self):
+        self.assertEqual(BM.jog_limit(10.), 9.5)
+        self.assertEqual(BM.jog_limit(30.), 10.)
+        self.assertEqual(BM.jog_limit(1.), 0.5)
+        self.assertEqual(BM.jog_z(9.2, 1., 1, BM.jog_limit(10.)), 9.5)
+
+    def test_file_records_the_measuring_z(self):
+        info = {"date": "d", "tool": "left", "bed_temp": 60,
+                "offset": (0., 0.), "sign": 1, "unit": "thou",
+                "ref_start": 0., "ref_end": 0., "measure_z": 0.25}
+        text = BM.mesh_file_text([0., 1.], [0., 1.], [[0., 0.], [0., 0.]],
+                                 {(0, 0): 0., (1, 0): 0., (0, 1): 0.,
+                                  (1, 1): 0.}, info)
+        self.assertIn("# Measured with the bed at Z 0.25 mm", text)
+
+
 class FileTest(unittest.TestCase):
     def test_write_keeps_backup_and_restore_swaps(self):
         with tempfile.TemporaryDirectory() as folder:

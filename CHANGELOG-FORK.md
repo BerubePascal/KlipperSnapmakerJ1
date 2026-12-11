@@ -4,6 +4,23 @@ Changes made in this fork (BerubePascal/KlipperSnapmakerJ1) on top of the
 original repo (Nimrasol/KlipperSnapmakerJ1). The original's own history is in
 `CHANGELOG.md`, which this fork leaves untouched. Newest entries first.
 
+## 2026-12-10 — branch `bed-mesh-ref-jog`
+
+- **Bed height adjustable at the start reference point** of the dial
+  bed mesh.
+  - At the first step, where the dial is zeroed, **Bed Up** and **Bed
+    Down** move the bed by the chosen step (0.01, 0.05, 0.1, 0.5 or
+    1 mm), for example to give the dial more preload.
+  - The current height is shown next to the buttons.
+  - Every point and the reference checks of that measurement then use
+    this height. The Measuring Z setting doesn't change, so the next
+    measurement starts from the setting again.
+  - The bed never goes above Z 0 (the nozzle plane), and stays at least
+    0.5 mm below the Z between points.
+  - The height used is written in the saved mesh file as a comment.
+- Files: `klipperscreen/snapmaker_j1/bed_mesh.py`, `tests/test_bed_mesh.py`,
+  `CHANGELOG-FORK.md`.
+
 ## 2026-12-10 — branch `bed-mesh-big-reading`
 
 - **Large reading on the measuring page.** The reading being typed now

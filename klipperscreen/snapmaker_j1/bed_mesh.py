@@ -185,6 +185,14 @@ CHOSEN_CSS = b"""
 # How long a keypad key stays lit after a tap (ms): a quick tap is shorter
 # than one frame of the pressed look
 KEY_FLASH_MS = 150
+# Bed height adjustment at the reference point (start of a measurement):
+# step sizes in mm and the one chosen first.  The adjusted height is used
+# for every point of this run only; the Measuring Z setting stays
+JOG_STEPS = (0.01, 0.05, 0.1, 0.5, 1.)
+JOG_DEFAULT = 0.1
+# Lowest measuring Z: the bed never rises above the nozzle plane (the
+# other, parked nozzle must stay clear of the glass)
+JOG_MIN_Z = 0.
 _css_installed = []
 
 
@@ -367,6 +375,46 @@ def unit_name(unit):
     return _("thou") if unit == "thou" else "mm"
 
 
+def jog_z(z, step, direction, high):
+    """The measuring Z after one tap of Bed Up or Bed Down.
+
+    Parameters
+    ----------
+    z : float
+        Current measuring Z (mm; 0 = bed at the nozzle plane).
+    step : float
+        Chosen step (mm).
+    direction : int
+        -1 for Bed Up (Z gets smaller), +1 for Bed Down.
+    high : float
+        Highest allowed Z (mm), below the Z between points.
+
+    Returns
+    -------
+    float
+        The new Z, kept between JOG_MIN_Z and high, rounded to 0.001 mm
+        (no float residue such as 0.30000000000000004 in the G-code).
+    """
+    return round(min(max(z + direction * step, JOG_MIN_Z), high), 3)
+
+
+def jog_limit(safe_z):
+    """Highest measuring Z for the height adjustment.
+
+    Parameters
+    ----------
+    safe_z : float
+        Z between points (bed lowered), mm.
+
+    Returns
+    -------
+    float
+        The Measuring Z maximum (10 mm), and at least 0.5 mm below the Z
+        between points, so the bed still drops between points.
+    """
+    return max(JOG_MIN_Z, min(10., safe_z - 0.5))
+
+
 def auto_decimal_value(digits, negative):
     """The value of an automatic-decimal entry.
 
@@ -531,6 +579,7 @@ def mesh_file_text(xs, ys, mesh, readings, info):
         "# Reference X%g Y%g: %g at the start, %g at the end (%s)" % (
             REFERENCE[0], REFERENCE[1], info["ref_start"], info["ref_end"],
             unit),
+        "# Measured with the bed at Z %g mm" % info.get("measure_z", 0.),
         "# Readings as typed (%s), rows from the front, X left to right:"
         % unit,
         "#   X: " + ", ".join("%g" % x for x in xs),
@@ -672,6 +721,10 @@ class Panel(ScreenPanel):
         self.reviewing = False
         self.target = None
         self.changed = set()
+        # Measuring Z of this run (adjusted at the reference point) and the
+        # chosen adjustment step
+        self.run_z = 0.
+        self.jog_step = JOG_DEFAULT
         self.busy = False
         self.heat_timer = None
         self.awake_timer = None
@@ -1181,6 +1234,11 @@ class Panel(ScreenPanel):
         self.mesh = None
         self.reviewing = False
         self.changed = set()
+        # Starts at the setting; adjusted at the reference for this run only
+        self.run_z = float(self.values["measure_z"])
+        # No state left from an earlier run (it would show the adjustment
+        # while homing)
+        self.state = None
         self.running = True
         # The screen (and a case light dimmed with it) stays on for the
         # whole measurement, also while homing, heating and moving
@@ -1253,7 +1311,8 @@ class Panel(ScreenPanel):
             "G90",
             "G1 Z%g F%d" % (v["safe_z"], v["z_speed"] * 60),
             "G1 X%.2f Y%.2f F%d" % (x, y, v["xy_speed"] * 60),
-            "G1 Z%g F%d" % (v["measure_z"], approach * 60),
+            # The measuring Z of this run (adjusted at the reference point)
+            "G1 Z%g F%d" % (self.run_z, approach * 60),
             "M400",
         ])
 
@@ -1318,6 +1377,9 @@ class Panel(ScreenPanel):
         reading.pack_start(self.w["convert"], False, False, 0)
         left.pack_start(self.w["title"], False, False, 0)
         left.pack_start(self.w["status"], False, False, 0)
+        # Bed height adjustment, shown only at the start reference
+        self.w["jog"] = self._jog_controls()
+        left.pack_start(self.w["jog"], False, False, 0)
         left.pack_start(reading, True, True, 0)
         main.pack_start(left, True, True, 0)
         self.w["keypad"] = self._keypad(READING_KEYPAD if thou else None)
@@ -1343,6 +1405,94 @@ class Panel(ScreenPanel):
         box.pack_end(bar, False, False, 0)
         self._set_page("run", box)
         self._update_buttons()
+
+    def _jog_controls(self):
+        """Bed height adjustment at the reference: step choice, Bed Up,
+        Bed Down and the current measuring Z.
+
+        Returns
+        -------
+        Gtk.Box
+            Hidden until the start reference asks for the reading.
+        """
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,
+                      spacing=self._dp(6), no_show_all=True)
+        steps = Gtk.Box(spacing=self._dp(6))
+        steps.pack_start(self._styled(Gtk.Label(label=_("Step")),
+                                      "snap-progress"), False, False, 0)
+        self.w["jog_steps"] = {}
+        for step in JOG_STEPS:
+            button = self._button("%g" % step, "secondary", self._jog_step,
+                                  step, small=True)
+            self.w["jog_steps"][step] = button
+            steps.pack_start(button, False, False, 0)
+        moves = Gtk.Box(spacing=self._dp(12))
+        # Bed Up = Z smaller (toward the nozzle plane)
+        self.w["jog_up"] = self._button(_("Bed Up"), "secondary", self._jog,
+                                        -1)
+        self.w["jog_down"] = self._button(_("Bed Down"), "secondary",
+                                          self._jog, 1)
+        self.w["jog_z"] = self._styled(Gtk.Label(label="", xalign=0),
+                                       "snap-value")
+        moves.pack_start(self.w["jog_up"], False, False, 0)
+        moves.pack_start(self.w["jog_down"], False, False, 0)
+        moves.pack_start(self.w["jog_z"], False, False, 0)
+        box.pack_start(steps, False, False, 0)
+        box.pack_start(moves, False, False, 0)
+        for child in (steps, moves):
+            child.show_all()
+        return box
+
+    def _jog_shown(self):
+        """Whether the bed height can be adjusted now (start reference)."""
+        return self.page == "run" and self.state == "ref_start"
+
+    def _jog_refresh(self):
+        """Show or hide the adjustment, chosen step, Z and its limits."""
+        if self.page != "run":
+            return
+        shown = self._jog_shown()
+        self.w["jog"].set_visible(shown)
+        # Room for the adjustment: the conversion line steps aside (the
+        # reading there is usually 0 after zeroing the dial)
+        self.w["convert"].set_visible(not shown)
+        if not shown:
+            return
+        for step, button in self.w["jog_steps"].items():
+            ctx = button.get_style_context()
+            if step == self.jog_step:
+                ctx.add_class("snap-chosen")
+            else:
+                ctx.remove_class("snap-chosen")
+        self.w["jog_z"].set_label(_("Bed at Z %.2f mm") % self.run_z)
+        ready = not self.busy
+        high = jog_limit(self.values["safe_z"])
+        self.w["jog_up"].set_sensitive(ready and self.run_z > JOG_MIN_Z)
+        self.w["jog_down"].set_sensitive(ready and self.run_z < high)
+
+    def _jog_step(self, widget, step):
+        """Choose the adjustment step."""
+        self.jog_step = step
+        self._jog_refresh()
+
+    def _jog(self, widget, direction):
+        """Move the bed one step up (-1) or down (+1) at the reference.
+
+        The new height is used for every point of this run (and the
+        reference checks); the Measuring Z setting is not changed.
+        """
+        if not self._jog_shown() or self.busy:
+            return
+        z = jog_z(self.run_z, self.jog_step, direction,
+                  jog_limit(self.values["safe_z"]))
+        if z == self.run_z:
+            return
+        self.run_z = z
+        approach = min(APPROACH_SPEED, self.values["z_speed"])
+        logging.info("Bed mesh: measuring Z adjusted to %.3f", z)
+        self._gcode("G90\nG1 Z%.3f F%d\nM400" % (z, approach * 60),
+                    self._jog_refresh)
+        self._jog_refresh()
 
     def _set_status(self, text):
         """Show a waiting message (no reading expected)."""
@@ -1388,10 +1538,10 @@ class Panel(ScreenPanel):
         elif self.state == "ref_start":
             self.w["title"].set_label(_("Reference point"))
             self.w["status"].set_label(
-                _("The dial tip is over X%g Y%g with the bed at Z %g, where"
-                  " the J1 calibration sets Z=0. Zero the dial, then enter"
-                  " the reading (0 if zeroed).") % (
-                    REFERENCE[0], REFERENCE[1], self.values["measure_z"]))
+                _("The dial tip is over X%g Y%g, where the J1 calibration"
+                  " sets Z=0. Adjust the bed height if the dial needs more"
+                  " or less preload (every point uses it), zero the dial,"
+                  " then enter the reading (0 if zeroed).") % REFERENCE)
         elif self.state == "ref_end":
             self.w["title"].set_label(_("Check the reference"))
             self.w["status"].set_label(
@@ -1445,6 +1595,7 @@ class Panel(ScreenPanel):
         # One point edited from the table: no Previous
         self.w["previous"].set_visible(not self.reviewing)
         self.w["keypad"].set_sensitive(asking)
+        self._jog_refresh()
 
     def _next(self, widget):
         value = self._entry_value()
@@ -1748,6 +1899,7 @@ class Panel(ScreenPanel):
             "offset": (v["offset_x"], v["offset_y"]),
             "bed_temp": v["bed_temp"], "sign": v["sign"], "unit": v["unit"],
             "ref_start": self.ref_start, "ref_end": self.ref_end,
+            "measure_z": self.run_z,
         }
         text = mesh_file_text(self.xs, self.ys, self.mesh, self.readings,
                               info)
